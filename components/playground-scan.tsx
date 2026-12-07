@@ -62,6 +62,11 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   const grain=paper*.48*(softPaper?1-.5*paper/100:1);
   const filmAge=run.model==="Film"&&!grayscale?Math.max(0,(age-65)/35):0;
   const scale=1/unit;
+  const filmSource=filmAge?data.slice():null;
+  const filmLight=(x:number,y:number)=>{
+   const i=(clamp(y,0,height-1)*width+clamp(x,0,width-1))*4;
+   return filmSource![i]*.2126+filmSource![i+1]*.7152+filmSource![i+2]*.0722;
+  };
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
   for(let y=0;y<height;y++){
@@ -70,7 +75,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
    const band=Math.sin(y/height*87)*grain*.09;
    const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
    const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
-   const filmShift=Math.round(filmAge*unit*(6+3*Math.sin(sy*.021)));
+   const filmRadius=Math.max(1,Math.round(unit*(3.5+1.5*Math.sin(sy*.014))));
    for(let x=0;x<width;x++){
     const i=(y*width+x)*4;
     const nx=(x+.5)/width-.5,sx=Math.floor(x*scale);
@@ -117,11 +122,18 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       r=14+r*.96-shoulder+emulsion+spill;
       g=9+g*.98-shoulder+emulsion+spill*.27;
       b=14+b*.94-shoulder+emulsion*.82;
-      if(filmShift){
-       const redOffset=(y*width+Math.min(width-1,x+filmShift))*4;
-       const blueOffset=(y*width+Math.min(width-1,x+filmShift*2))*4;
-       r+=(data[redOffset]-data[i])*filmAge*.65;
-       b+=(data[blueOffset+2]-data[i+2])*filmAge*.85;
+      if(filmSource){
+       const near=(filmLight(x-filmRadius,y)+filmLight(x+filmRadius,y)
+        +filmLight(x,y-filmRadius)+filmLight(x,y+filmRadius))*.25;
+       const far=(filmLight(x-2*filmRadius,y-filmRadius)+filmLight(x+2*filmRadius,y+filmRadius)
+        +filmLight(x+filmRadius,y-2*filmRadius)+filmLight(x-filmRadius,y+2*filmRadius))*.25;
+       const spread=near*.65+far*.35;
+       const uneven=.8+.2*Math.sin(sx*.007+sy*.011);
+       const glow=Math.max(0,spread-Math.max(58,luma))*filmAge*uneven;
+       const coolEdge=Math.max(0,luma-spread)*filmAge*uneven;
+       r+=glow*.92;
+       g+=glow*.27+coolEdge*.16;
+       b+=glow*.38+coolEdge*.32;
       }
       break;
      }
