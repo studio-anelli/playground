@@ -36,6 +36,8 @@ function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T
 export default function GridDelayMachine(){
  const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),presetFile=useRef<HTMLInputElement>(null),image=useRef<HTMLImageElement|null>(null);
  const scanCanvas=useRef<HTMLCanvasElement>(null),scanHead=useRef<HTMLDivElement>(null);
+ const bypassDelayRef=useRef(true);
+ const [bypassDelay,setBypassDelay]=useState(true);
  const scanModeRef=useRef(false),scanRun=useRef<ScanRun|null>(null);
  const scanOffset=useRef({x:0,y:0}),scanDrag=useRef<{id:number;x:number;y:number}|null>(null);
  const [scanMode,setScanMode]=useState(false),[scanDirection,setScanDirection]=useState<ScanDirection>("down");
@@ -426,15 +428,13 @@ export default function GridDelayMachine(){
     sc!.drawImage(textLayer,textOriginX,textOriginY,textLogicalW,textLogicalH);
    }
    sc!.restore();
-   if(!scanModeRef.current)gpu?.pushLive(source);
   }
-  function drawScan(now:number,p:ReturnType<typeof modulated>){
+  function drawScan(now:number,p:ReturnType<typeof modulated>,input:HTMLCanvasElement){
    const run=scanRun.current;
    const width=scanOutput!.width,height=scanOutput!.height;
    const horizontal=run?.direction==="right";
    const length=horizontal?width:height;
    if(run?.edge===length)return;
-   makeSource(clock,p);
    const edge=run?Math.floor(length*clamp((now-run.start)/run.duration,0,1)):0;
    const previous=run?.edge??0;
    const background=rotateHue(visualRef.current.background,p.bgHue);
@@ -446,8 +446,8 @@ export default function GridDelayMachine(){
     scanContext!.fillStyle=background;
     scanContext!.fillRect(x,y,sw,sh);
     scanContext!.globalAlpha=opacity;
-    scanContext!.drawImage(source,x*source.width/width,y*source.height/height,
-     sw*source.width/width,sh*source.height/height,x,y,sw,sh);
+    scanContext!.drawImage(input,x*input.width/width,y*input.height/height,
+     sw*input.width/width,sh*input.height/height,x,y,sw,sh);
     scanContext!.globalAlpha=1;
    }
    drawStrip(previous,edge,1);
@@ -474,8 +474,9 @@ export default function GridDelayMachine(){
     clock+=delta*speed;beatClock+=delta*speed*bpmRef.current/60;accumulator+=delta*speed;
    }
    const p=modulated(clock);
-   if(scanModeRef.current){
-    drawScan(now,p);
+   if(scanModeRef.current&&bypassDelayRef.current){
+    makeSource(clock,p);
+    drawScan(now,p,source);
     raf=requestAnimationFrame(draw);
     return;
    }
@@ -486,6 +487,7 @@ export default function GridDelayMachine(){
    if(playingRef.current||needsFirstFrame||dirtyRef.current){
     const sourceStart=monitor?performance.now():0;
     makeSource(clock,p);
+    gpu.pushLive(source);
     if(monitor)sourceMs+=performance.now()-sourceStart;
     if(capture){
      const captureStart=monitor?performance.now():0;
@@ -517,6 +519,8 @@ export default function GridDelayMachine(){
     feedbackRotation:feedbackRef.current.rotation,feedbackWarp:feedbackRef.current.warp/100,
     feedbackBlend:(blendModes.indexOf(feedbackRef.current.blend)+Math.round(p.feedbackBlendOffset)+blendModes.length*8)%blendModes.length
    });
+   // Capture the composited grid before WebGL presents and discards its buffer.
+   if(scanModeRef.current)drawScan(now,p,output);
    if(monitor){
     submitMs+=performance.now()-renderStart;
     if(now-measureSince>=5000&&measureSince>0){
@@ -580,6 +584,14 @@ export default function GridDelayMachine(){
   </aside>
   {open&&<aside id="gd-controls-panel" className="gd-panel" aria-label="MEM‑FLD controls"><nav className="gd-tabs">{(["source","grid","fx"] as const).map(t=><button className={tab===t?"active":""} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
    {scanMode&&<div className="gd-block gd-module"><h2>Scan</h2>
+    <label className="gd-grid-link"><input type="checkbox" checked={bypassDelay} disabled={scanStatus==="scanning"} onChange={event=>{
+     bypassDelayRef.current=event.target.checked;
+     setBypassDelay(event.target.checked);
+     scanRun.current=null;
+     dirtyRef.current=true;
+     setScanStatus("ready");
+    }}/> Bypass delay</label>
+    <p>{bypassDelay?"Scan the live text or image.":"Scan the delayed grid with its current effects."}</p>
     <label className="gd-control">Direction<select value={scanDirection} onChange={event=>setScanDirection(event.target.value as ScanDirection)}>
      <option value="down">Top to bottom</option><option value="right">Left to right</option>
     </select></label>
