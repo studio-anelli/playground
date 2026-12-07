@@ -131,7 +131,7 @@ async function encodeScan(canvas:HTMLCanvasElement,run:ScanRun){
 function FloatingScanPanel({children,onClose}:{children:ReactNode;onClose:()=>void}){
  const panel=useRef<HTMLElement>(null);
  const drag=useRef<{id:number;x:number;y:number}|null>(null);
- const [position,setPosition]=useState({x:1,y:0});
+ const [position,setPosition]=useState({x:.5,y:0});
  function move(dx:number,dy:number){
   const element=panel.current,parent=element?.parentElement;
   if(!element||!parent)return;

@@ -5,7 +5,7 @@
 .playground-scan-head{position:absolute;top:0;left:0;width:100%;height:2px;background:#d9ff53;pointer-events:none}
 .playground-scan-head-vertical{width:2px;height:100%}
 
-.playground-scan-panel{position:absolute;z-index:5;width:min(290px,calc(100% - 16px));max-height:calc(100% - 58px);display:flex;flex-direction:column;background:#20251f;color:#edeae3;border:1px solid #697166;box-shadow:0 6px 24px #0006;font:13px system-ui}
+.playground-scan-panel{position:absolute;z-index:7;width:min(290px,calc(100% - 16px));max-height:calc(100% - 58px);display:flex;flex-direction:column;background:#20251f;color:#edeae3;border:1px solid #697166;box-shadow:0 6px 24px #0006;font:13px system-ui}
 .playground-scan-panel header{display:flex;align-items:center;border-bottom:1px solid #697166}
 .playground-scan-panel header button{border:0;background:transparent;color:inherit;padding:8px 12px}
 .playground-scan-panel .playground-scan-handle{flex:1;text-align:left;touch-action:none;cursor:grab}
