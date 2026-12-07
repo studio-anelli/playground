@@ -56,7 +56,8 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
 
  if(paper||age||grayscale||run.model!=="Clean"){
   const pixels=context.getImageData(0,0,width,height),data=pixels.data;
-  const warmth=age/100,grain=paper*.48;
+  const warmth=age/100;
+  const grain=paper*.48*(run.model==="Home"?1-.5*paper/100:1);
   const scale=1/unit;
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
@@ -129,7 +130,8 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   }
   context.putImageData(pixels,0,0);
  }
- const blur=run.model==="Office"?Math.max(0,(age-65)/35)*2.1*unit:0;
+ const softFocus=run.model==="Office"||run.model==="Home";
+ const blur=softFocus?Math.max(0,(age-65)/35)*2.1*unit:0;
  if(blur){
   const sharp=document.createElement("canvas");
   sharp.width=width;
@@ -139,7 +141,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
    sharpContext.drawImage(context.canvas,0,0);
    context.save();
    context.globalAlpha=.16;
-   // Offset toner samples soften the finished scan without relying on Canvas filters.
+   // Offset samples soften the finished scan without relying on Canvas filters.
    for(const [x,y] of [[-1,0],[1,0],[0,-1],[0,1]]){
     context.drawImage(sharp,(x-1)*blur,(y-1)*blur,width+2*blur,height+2*blur);
    }
@@ -162,7 +164,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   context.lineTo(x+(horizontal?length:drift),y+(horizontal?drift:length));
   context.stroke();
  }
- if(run.model==="2000s"){
+ if(run.model==="2000s"||run.model==="Film"||run.model==="Office"||run.model==="’80s"){
   const dustCount=Math.round(Math.max(0,scratches-70)*.6);
   for(let i=0;i<dustCount;i++){
    const x=random()*width,y=random()*height;
