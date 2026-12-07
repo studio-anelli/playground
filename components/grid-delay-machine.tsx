@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "./grid-delay.css";
+import {recordCanvas} from "./kinetic-recording";
+import {renderVideo} from "./kinetic-video-render";
 import {usePlaygroundScan} from "./playground-scan";
 import GridDelayKnob from "./grid-delay-knob";
 import GridDelayPatchBay, {type DelayWave,type DelayPatch,type DelayTarget,type DelayInputGains,knownTargets,beatDivisions,divisionBeats,syncSeconds,type BeatDivision} from "./grid-delay-patch-bay";
@@ -29,6 +31,18 @@ const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
 const rgb=(hex:string):[number,number,number]=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255) as [number,number,number];
 const hash=(x:number,y:number)=>{const a=Math.sin(x*127.1+y*311.7)*43758.5453;return a-Math.floor(a)};
 const oscValue=(o:DelayWave,t:number,beatClock:number)=>{const p=(o.sync?beatClock/divisionBeats[o.division??"1/4"]:t*o.rate)+o.phase;switch(o.shape){case "triangle":return 1-4*Math.abs(p-Math.floor(p)-.5);case "square":return Math.sin(p*Math.PI*2)>0?1:-1;case "noise":return hash(Math.floor(p*7),9)*2-1;case "ramp":return 2*(p-Math.floor(p))-1;default:return Math.sin(p*Math.PI*2)}};
+const presetStorageKey="playground:memory-field:presets";
+type SavedPreset={name:string;value:GridDelayPreset};
+type OutputSize={width:number;height:number};
+type ExportDriver={
+ start:(size:OutputSize)=>{canvas:HTMLCanvasElement;frame:(seconds:number)=>void;close:()=>void};
+};
+
+function download(blob:Blob,name:string){
+ const url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download=name;link.click();
+ window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+}
 function Control({name,value,onChange}:{name:Param;value:number;onChange:(n:number)=>void}){const [label,min,max,step,unit]=specs[name];return <GridDelayKnob name={label} min={min} max={max} step={step} value={value} unit={unit} onChange={onChange}/>}
 
 function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T[];selected:T;onSelect:(v:T)=>void}){return <div className="gd-pills">{values.map(v=><button type="button" key={v} className={selected===v?"selected":""} onClick={()=>onSelect(v)}>{v}</button>)}</div>}
@@ -58,6 +72,16 @@ export default function GridDelayMachine(){
  function changeDelaySync(v:boolean){delaySyncRef.current=v;setDelaySync(v);dirtyRef.current=true}
  function changeDelayDivision(v:BeatDivision){delayDivisionRef.current=v;setDelayDivision(v);dirtyRef.current=true}
  function changeBackgroundInside(v:boolean){backgroundInsideRef.current=v;setBackgroundInside(v);dirtyRef.current=true;window.dispatchEvent(new Event("grid-delay-quality-change"))}
+ const initialPreset=useRef<GridDelayPreset|null>(null);
+ const [savedPresets,setSavedPresets]=useState<SavedPreset[]>([]);
+ const [presetName,setPresetName]=useState("");
+ const [outputOpen,setOutputOpen]=useState(false),[format,setFormat]=useState("screen"),[resolution,setResolution]=useState(1920);
+ const [duration,setDuration]=useState(5),[fps,setFps]=useState<30|60>(30);
+ const [exportJob,setExportJob]=useState<"png"|"render"|"record"|null>(null);
+ const [exportProgress,setExportProgress]=useState(0),[exportMessage,setExportMessage]=useState("");
+ const driver=useRef<ExportDriver|null>(null),abortExport=useRef<AbortController|null>(null);
+ const recording=useRef<ReturnType<typeof recordCanvas>|null>(null);
+ const presetLoadId=useRef(0);
  const [presetMessage,setPresetMessage]=useState<{text:string;error:boolean}|null>(null);
  const [renderError,setRenderError]=useState<string|null>(null),dirtyRef=useRef(true);
  const [alignText,setAlignText]=useState<TextAlign>("center"),[alignVertical,setAlignVertical]=useState<VerticalAlign>("middle"),[deformMode,setDeformMode]=useState<DeformMode>("pinch");
@@ -133,11 +157,46 @@ export default function GridDelayMachine(){
    setPresetMessage({text:"Preset exported",error:false});
   }catch(error){setPresetMessage({text:error instanceof Error?error.message:"Preset export failed",error:true})}
  }
+ useEffect(()=>{
+  initialPreset.current??=snapshotPreset();
+  try{
+   const stored:unknown=JSON.parse(localStorage.getItem(presetStorageKey)??"[]");
+   if(Array.isArray(stored))setSavedPresets(stored.filter((entry):entry is SavedPreset=>
+    !!entry&&typeof entry.name==="string"&&entry.value?.kind==="grid-delay-machine"));
+  }catch{/* A fresh preset bar remains usable without local storage. */}
+ },[]);
+ function saveNamedPreset(){
+  const name=presetName.trim();
+  if(!name)return;
+  try{
+   const next=[...savedPresets.filter(entry=>entry.name!==name),{name,value:snapshotPreset()}];
+   localStorage.setItem(presetStorageKey,JSON.stringify(next));setSavedPresets(next);setPresetName("");
+   setPresetMessage({text:`${name} saved in this browser`,error:false});
+  }catch(error){setPresetMessage({text:error instanceof Error?error.message:"Could not save preset",error:true});}
+ }
+ function loadNamedPreset(id:string){
+  const base=initialPreset.current;
+  if(!base)return;
+  switch(id){
+   case "default":void applyPreset(base,"Memory Field");break;
+   case "ripple":void applyPreset({...base,motion:"orbit",pattern:"wave",ink:"#d9ff53",settings:{...base.settings,columns:18,rows:18,delay:1.6,amplitude:42}},"Ripple");break;
+   case "warp":void applyPreset({...base,motion:"rotation",pattern:"cascade",ink:"#ff8748",delay:{...base.delay,type:"domain-warp",echoMix:68},settings:{...base.settings,columns:12,rows:8,delay:2.5,amplitude:35}},"Warp cascade");break;
+   default:{
+    const entry=savedPresets[Number(id.slice(5))];
+    if(entry)void applyPreset(entry.value,entry.name);
+   }
+  }
+ }
  async function importPreset(f?:File){
   if(!f)return;
+  const request=++presetLoadId.current;
   try{
    if(f.size>10_000_000)throw Error("Preset file is too large (10 MB limit).");
-   const raw:unknown=JSON.parse(await f.text());
+   await applyPreset(JSON.parse(await f.text()),"Imported preset",request);
+  }catch(error){if(request===presetLoadId.current)setPresetMessage({text:error instanceof Error?error.message:"Invalid preset file",error:true});}
+ }
+ async function applyPreset(raw:unknown,name:string,request=++presetLoadId.current){
+  try{
    const ranges=Object.fromEntries(Object.entries(specs).map(([key,[,min,max]])=>[key,[min,max] as const]));
    const p=parseGridDelayPreset(raw,ranges,knownTargets);
    const restoredImage=await (async()=>{
@@ -146,6 +205,7 @@ export default function GridDelayMachine(){
      const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("Could not decode preset image"));img.src=p.image!;
     });
    })();
+   if(request!==presetLoadId.current)return;
    settingsRef.current={...p.settings} as Settings;setParams(settingsRef.current);
    textRef.current=p.text;setSourceText(p.text);
    fontRef.current=p.font;setFont(p.font);
@@ -182,8 +242,58 @@ export default function GridDelayMachine(){
    // Reset the old temporal history and feedback buffers, including when
    // the imported quality is unchanged.
    window.dispatchEvent(new Event("grid-delay-quality-change"));
-   setPresetMessage({text:"Preset imported",error:false});
-  }catch(error){setPresetMessage({text:error instanceof Error?error.message:"Invalid preset file",error:true})}
+   setPresetMessage({text:`${name} loaded`,error:false});
+  }catch(error){if(request===presetLoadId.current)setPresetMessage({text:error instanceof Error?error.message:"Invalid preset file",error:true})}
+ }
+
+ async function startRender(kind:"png"|"render"){
+  const renderer=driver.current,host=stage.current;
+  if(!renderer||!host||abortExport.current||recording.current)return;
+  const aspect=format==="screen"?host.clientWidth/Math.max(1,host.clientHeight):
+   format==="square"?1:format==="landscape"?16/9:9/16;
+  const even=(value:number)=>Math.max(2,Math.round(value/2)*2);
+  const size={width:even(resolution*Math.min(1,aspect)),height:even(resolution*Math.min(1,1/aspect))};
+  const controller=new AbortController();
+  ++presetLoadId.current;
+  abortExport.current=controller;setExportJob(kind);setExportProgress(0);setExportMessage("");
+  let job:ReturnType<ExportDriver["start"]>|undefined;
+  try{
+   job=renderer.start(size);
+   const target=job;
+   let blob:Blob;
+   if(kind==="png"){
+    target.frame(0);
+    blob=await new Promise<Blob>((resolve,reject)=>target.canvas.toBlob(value=>value?resolve(value):reject(new Error("PNG encoding failed.")),"image/png"));
+   }else{
+    blob=await renderVideo(target.canvas,duration,controller.signal,index=>target.frame(index/fps),
+     (done,total)=>setExportProgress(done/total),fps);
+   }
+   controller.signal.throwIfAborted();
+   download(blob,`memory-field-${size.width}x${size.height}.${kind==="png"?"png":"mp4"}`);
+   setExportMessage(`Saved · ${size.width} × ${size.height}${kind==="render"?` · ${fps} fps`:""}`);
+  }catch(error){
+   if(driver.current)setExportMessage(controller.signal.aborted?"Render cancelled.":error instanceof Error?error.message:"Export failed.");
+  }finally{
+   job?.close();
+   abortExport.current=null;
+   if(driver.current)setExportJob(null);
+  }
+ }
+ function toggleRecording(){
+  if(recording.current){recording.current.stop();return;}
+  if(!canvas.current||!driver.current||abortExport.current)return;
+  if(renderError){setExportMessage(renderError);return;}
+  const surface=canvas.current;
+  const {width,height}=surface;
+  try{
+   recording.current=recordCanvas(surface,duration,(blob,error)=>{
+    recording.current=null;setExportJob(null);
+    if(!blob){setExportMessage(error??"Recording failed.");return;}
+    download(blob,`memory-field-${width}x${height}.${blob.type.includes("mp4")?"mp4":"webm"}`);
+    setExportMessage(`Recording saved · ${width} × ${height}`);
+   });
+   setExportJob("record");setExportMessage("Recording at the current canvas size.");
+  }catch(error){setExportMessage(error instanceof Error?error.message:"Recording unavailable.");}
  }
 
  async function upload(f?:File){if(!f||!f.type.startsWith("image/"))return;const url=URL.createObjectURL(f);const img=new Image();img.onload=()=>{dirtyRef.current=true;image.current=img;setHasImage(true);URL.revokeObjectURL(url)};img.onerror=()=>URL.revokeObjectURL(url);img.src=url}
@@ -196,18 +306,21 @@ export default function GridDelayMachine(){
   if(!sc||!tc)return;
   let textCacheKey="";
   let gpu:DelayGPU|null=null;
+  let exporting=false,disposed=false,liveContextLost=false;
   let raf=0,last=0,clock=0,beatClock=0,accumulator=0,lastCapture=0,w=0,h=0,dpr=1,needsFirstFrame=true,failed=false,qualityChanged=false;
   // Opt-in measurements: append ?perf=1 to compare frame pacing and CPU
   // command costs without introducing an always-on profiling UI.
   const monitor=new URLSearchParams(window.location.search).get("perf")==="1";
   let measureSince=0,measureFrames=0,measureSlow=0,sourceMs=0,captureMs=0,submitMs=0;
   function resize(){
+   if(exporting)return;
    const box=output.getBoundingClientRect();
    const width=Math.max(1,Math.round(box.width)),height=Math.max(1,Math.round(box.height));
    const renderScale=qualityRef.current==="sharp"?2:qualityRef.current==="fluid"?1.25:1.5;
    const quality=Math.min(window.devicePixelRatio||1,renderScale);
    if(failed||width===w&&height===h&&quality===dpr&&gpu&&!qualityChanged)return;
    qualityChanged=false;
+   recording.current?.stop();
    w=width;h=height;dpr=quality;
    output.width=Math.round(w*dpr);output.height=Math.round(h*dpr);
    scan.resize(output.width,output.height);
@@ -226,8 +339,13 @@ export default function GridDelayMachine(){
   const observer=new ResizeObserver(resize);
   const onQualityChange=()=>{qualityChanged=true;failed=false;resize()};
   window.addEventListener("grid-delay-quality-change",onQualityChange);
-  const contextLost=(event:Event)=>{event.preventDefault();gpu=null;};
-  const contextRestored=()=>{failed=false;w=0;resize()};
+  const contextLost=(event:Event)=>{
+   event.preventDefault();liveContextLost=true;
+   if(!exporting)gpu=null;
+  };
+  const contextRestored=()=>{
+   liveContextLost=false;failed=false;qualityChanged=true;resize();
+  };
   output.addEventListener("webglcontextlost",contextLost);
   output.addEventListener("webglcontextrestored",contextRestored);
   observer.observe(output);
@@ -395,24 +513,16 @@ export default function GridDelayMachine(){
    }
    sc!.restore();
   }
-  function draw(now:number){
-   const actualDelta=last?(now-last)/1000:0;
-   const delta=Math.min(.06,actualDelta);last=now;
-   if(monitor&&document.visibilityState==="visible"){
-    if(!measureSince)measureSince=now;
-    measureFrames++;
-    if(actualDelta>1/30&&actualDelta<.5)measureSlow++;
-   }
-   if(!gpu){raf=requestAnimationFrame(draw);return}
+  function paint(now:number,delta:number,exportFrame=false){
+   if(!gpu)return;
    if(playingRef.current){
     const speed=modulated(clock).speed;
     clock+=delta*speed;beatClock+=delta*speed*bpmRef.current/60;accumulator+=delta*speed;
    }
    const p=modulated(clock);
-   if(scan.getInput()==="source"){
+   if(!exportFrame&&scan.getInput()==="source"){
     makeSource(clock,p);
     scan.draw(now,source,rotateHue(visualRef.current.background,p.bgHue));
-    raf=requestAnimationFrame(draw);
     return;
    }
    const interval=gpu.interval;
@@ -455,7 +565,7 @@ export default function GridDelayMachine(){
     feedbackBlend:(blendModes.indexOf(feedbackRef.current.blend)+Math.round(p.feedbackBlendOffset)+blendModes.length*8)%blendModes.length
    });
    // Capture the composited grid before WebGL presents and discards its buffer.
-   if(scan.getInput()==="output")scan.draw(now,output,rotateHue(visualRef.current.background,p.bgHue));
+   if(!exportFrame&&scan.getInput()==="output")scan.draw(now,output,rotateHue(visualRef.current.background,p.bgHue));
    if(monitor){
     submitMs+=performance.now()-renderStart;
     if(now-measureSince>=5000&&measureSince>0){
@@ -471,10 +581,51 @@ export default function GridDelayMachine(){
      measureSince=now;measureFrames=0;measureSlow=0;sourceMs=0;captureMs=0;submitMs=0;
     }
    }
+  }
+  function draw(now:number){
+   const delta=last?(now-last)/1000:0;last=now;
+   if(monitor&&document.visibilityState==="visible"){
+    if(!measureSince)measureSince=now;
+    measureFrames++;
+    if(delta>1/30&&delta<.5)measureSlow++;
+   }
+   if(!exporting)paint(now,Math.min(.06,delta));
    raf=requestAnimationFrame(draw);
   }
+  driver.current={start:({width,height})=>{
+   if(!gpu)throw new Error("WebGL2 is required for rendering.");
+   const target=document.createElement("canvas");
+   target.width=width;target.height=height;
+   const exportGPU=createDelayGPU(target,width,height,qualityRef.current);
+   const liveGPU=gpu,liveWidth=w,liveHeight=h,liveClock=clock,liveBeat=beatClock;
+   const liveAccumulator=accumulator,liveCapture=lastCapture;
+   const liveNeedsFirstFrame=needsFirstFrame;
+   exporting=true;
+   gpu=exportGPU;w=width;h=height;
+   source.width=exportGPU.width;source.height=exportGPU.height;textCacheKey="";
+   clock=liveClock;beatClock=liveBeat;accumulator=0;lastCapture=clock;needsFirstFrame=true;
+   let previous=0;
+   return {
+    canvas:target,
+    frame(seconds){
+     if(target.getContext("webgl2")?.isContextLost())throw new Error("The rendering context was lost.");
+     paint(seconds*1000,seconds-previous,true);previous=seconds;
+    },
+    close(){
+     exportGPU.dispose();
+     target.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+     if(disposed){liveGPU.dispose();return;}
+     gpu=liveContextLost?null:liveGPU;w=liveWidth;h=liveHeight;
+     source.width=liveGPU.width;source.height=liveGPU.height;textCacheKey="";
+     clock=liveClock;beatClock=liveBeat;accumulator=liveAccumulator;lastCapture=liveCapture;
+     needsFirstFrame=liveNeedsFirstFrame;dirtyRef.current=true;
+     exporting=false;if(!liveContextLost)resize();
+    }
+   };
+  }};
   raf=requestAnimationFrame(draw);
   return ()=>{
+   disposed=true;driver.current=null;abortExport.current?.abort();recording.current?.cancel();recording.current=null;
    cancelAnimationFrame(raf);observer.disconnect();
    window.removeEventListener("grid-delay-quality-change",onQualityChange);
    output.removeEventListener("webglcontextlost",contextLost);
@@ -484,8 +635,8 @@ export default function GridDelayMachine(){
  },[]);
  const control=(k:Param)=><Control key={k} name={k} value={params[k]} onChange={v=>change(k,v)}/>;
  return <main className="gd-machine" style={{"--gd-paper":"#edeae3"} as CSSProperties}>
-  <header className="gd-top"><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button type="button" onClick={exportPreset}>Export preset</button><button type="button" onClick={()=>presetFile.current?.click()}>Import preset</button><input ref={presetFile} type="file" hidden accept=".json,application/json" aria-label="Import MEM‑FLD preset JSON" onChange={e=>{const selected=e.target.files?.[0];e.target.value="";void importPreset(selected)}}/>{presetMessage&&<span className={presetMessage.error?"gd-preset-error":"gd-preset-success"} role={presetMessage.error?"alert":"status"}>{presetMessage.text}</span>}<button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>
-  <div className={"gd-workspace"+(open?"":" gd-no-panel")}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
+  <header className="gd-top" inert={exportJob==="render"||exportJob==="png"}><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>
+  <div className={"gd-workspace"+(open?"":" gd-no-panel")} inert={exportJob==="render"||exportJob==="png"}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} disabled={exportJob==="record"} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
   <aside className={"gd-patch-rack"+(patchOpen?"":" is-collapsed")} aria-label="Patch bay" aria-expanded={patchOpen}>
    <div className="gd-patch-rack-head"><strong>PATCH / MODULATION</strong><button type="button" onClick={()=>setPatchOpen(v=>!v)} aria-label={patchOpen?"Collapse patch rack":"Expand patch rack"} aria-expanded={patchOpen}>{patchOpen?"−":"+"}</button></div>
    {patchOpen&&<div className="gd-patch-rack-scroll"><div className="gd-block gd-module gd-bpm-module"><h2><span>TRANSPORT / MASTER CLOCK</span><span className="gd-module-led">●</span></h2><div className="gd-controls gd-one-knob"><GridDelayKnob name="Tempo" value={bpm} min={40} max={240} step={1} unit="BPM" onChange={changeBpm}/></div></div><GridDelayPatchBay waves={osc} patches={patches} gains={patchGains} bpm={bpm} onWaves={changeWaves} onPatches={changePatches} onGain={changePatchGain}/></div>}
@@ -499,6 +650,40 @@ export default function GridDelayMachine(){
 
 
   </aside>}
-  </div><footer className="gd-footer"><span>TIME AS MATERIAL / TYPE · IMAGE · MOTION</span><span>WEBGL2 / BUILD 03</span></footer>
+  </div><footer className="gd-footer gd-preset-bar">
+   <fieldset disabled={!!exportJob}>
+    <select aria-label="Load preset" defaultValue="" onChange={event=>{loadNamedPreset(event.currentTarget.value);event.currentTarget.value="";}}>
+     <option value="" disabled>Presets</option><option value="default">Memory Field · Default</option>
+     <option value="ripple">Ripple</option><option value="warp">Warp cascade</option>
+     {savedPresets.map((entry,index)=><option key={entry.name} value={`user-${index}`}>{entry.name}</option>)}
+    </select>
+    <input aria-label="Preset name" placeholder="Preset name" maxLength={60} value={presetName} onChange={event=>setPresetName(event.target.value)} onKeyDown={event=>{if(event.key==="Enter")saveNamedPreset();}}/>
+    <button type="button" disabled={!presetName.trim()} onClick={saveNamedPreset}>Save preset</button>
+    <button type="button" onClick={exportPreset}>Export preset</button><button type="button" onClick={()=>presetFile.current?.click()}>Import preset</button><input ref={presetFile} type="file" hidden accept=".json,application/json" aria-label="Import MEM‑FLD preset JSON" onChange={e=>{const selected=e.target.files?.[0];e.target.value="";void importPreset(selected)}}/>{presetMessage&&<span className={presetMessage.error?"gd-preset-error":"gd-preset-success"} role={presetMessage.error?"alert":"status"}>{presetMessage.text}</span>}
+   </fieldset>
+   <button type="button" className="gd-output-trigger" aria-expanded={outputOpen} aria-controls="gd-output-panel" onClick={()=>setOutputOpen(!outputOpen)}>Output</button>
+   {outputOpen&&<section className="gd-output-panel" id="gd-output-panel" aria-label="Render output">
+    <header><strong>Output</strong><button type="button" aria-label="Close output" onClick={()=>setOutputOpen(false)}>×</button></header>
+    <fieldset disabled={!!exportJob}>
+     <label>Format<select value={format} onChange={event=>setFormat(event.target.value)}>
+      <option value="screen">Canvas ratio</option><option value="square">Square · 1:1</option><option value="landscape">Landscape · 16:9</option><option value="portrait">Portrait · 9:16</option>
+     </select></label>
+     <label>Long edge<select value={resolution} onChange={event=>setResolution(Number(event.target.value))}>
+      <option value={1024}>1024 px</option><option value={1920}>1920 px</option><option value={2048}>2048 px</option><option value={4096}>4096 px</option>
+     </select></label>
+     <label>Duration<select value={duration} onChange={event=>setDuration(Number(event.target.value))}>
+      {[5,10,20].map(seconds=><option key={seconds} value={seconds}>{seconds} s</option>)}
+     </select></label>
+     <label>Render FPS<select value={fps} onChange={event=>setFps(Number(event.target.value) as 30|60)}><option value={30}>30 fps</option><option value={60}>60 fps</option></select></label>
+    </fieldset>
+    <div className="gd-output-actions">
+     <button type="button" disabled={!!exportJob||scan.active} onClick={()=>void startRender("png")}>PNG</button>
+     <button type="button" disabled={scan.active||exportJob==="render"||exportJob==="png"} onClick={toggleRecording}>{exportJob==="record"?"Stop & save":"Record"}</button>
+     <button type="button" disabled={scan.active||exportJob==="record"||exportJob==="png"} onClick={()=>exportJob==="render"?abortExport.current?.abort():void startRender("render")}>{exportJob==="render"?"Cancel render":"Render MP4"}</button>
+    </div>
+    {exportJob==="render"&&<progress aria-label="Render progress" value={exportProgress} max={1}/>}
+    <p role="status">{exportMessage||(scan.active?"Close Scan mode to render the grid. Scan PNG is available in Scan mode.":"PNG and MP4 render at the selected size with fresh delay history. Live recording uses the canvas size.")}</p>
+   </section>}
+  </footer>
  </main>;
 }
