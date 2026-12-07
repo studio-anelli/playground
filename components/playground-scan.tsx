@@ -5,15 +5,23 @@ import "./playground-scan.css";
 const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
 type ScanDirection = "down"|"right";
 const scannerModels = {
- "Clean": {paper:0,scratches:0,age:0,grayscale:false,contrast:1},
- "Office": {paper:24,scratches:4,age:5,grayscale:true,contrast:1.32},
- "Home": {paper:48,scratches:12,age:13,grayscale:false,contrast:.94},
- "’80s": {paper:73,scratches:62,age:74,grayscale:true,contrast:1.19},
- "2000s": {paper:32,scratches:16,age:26,grayscale:false,contrast:1.12},
-};
+ "Clean": "Straight capture with the optional finish controls.",
+ "Office": "Monochrome toner, clipped whites and a coarse halftone.",
+ "Home": "Uneven flatbed lighting and slight colour-channel misalignment.",
+ "’80s": "Analogue copier with feed jitter, exposure bands and ink dropout.",
+ "2000s": "Early digital scanner with harsh tonal steps and block compression artefacts.",
+ "Film": "Colour emulsion with a soft highlight shoulder, grain and warm spill around bright edges.",
+} as const;
 type ScannerModel = keyof typeof scannerModels;
-type ScanFinish = Omit<(typeof scannerModels)[ScannerModel],"contrast">;
-type ScanRun = {start:number;duration:number;direction:ScanDirection;edge:number;dpi:number;finish:ScanFinish;contrast:number;seed:number};
+type ScanFinish = {paper:number;scratches:number;age:number;grayscale:boolean};
+type ScanRun = {start:number;duration:number;direction:ScanDirection;edge:number;dpi:number;finish:ScanFinish;model:ScannerModel;seed:number};
+
+const halftone=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+function surfaceNoise(x:number,y:number,seed:number){
+ const n=Math.imul(x^seed,374761393)+Math.imul(y,668265263);
+ const mixed=Math.imul(n^(n>>>13),1274126177);
+ return ((mixed^(mixed>>>16))>>>0)/4294967296-.5;
+}
 
 function scanSize(canvas:HTMLCanvasElement,dpi:number){
  const longEdge=Math.round(297*dpi/25.4);
@@ -28,21 +36,76 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
  context.imageSmoothingQuality="high";
  context.drawImage(canvas,0,-top,width,height);
  const {paper,scratches,age,grayscale}=run.finish;
- if(paper||age||grayscale||run.contrast!==1){
+ if(paper||age||grayscale||run.model!=="Clean"){
   const pixels=context.getImageData(0,0,width,rows),data=pixels.data;
-  const warmth=age/100,grain=paper*.48,tints=grayscale?[0,0,0]:[20,7,-24].map(offset=>offset*warmth);
+  const warmth=age/100,grain=paper*.48;
+  const scale=1100/Math.max(width,height);
+  const channelOffset=Math.max(1,Math.round(2/scale));
+  const haloOffset=Math.max(1,Math.round(5/scale));
   for(let y=0;y<rows;y++){
    const ny=(top+y+.5)/height-.5;
+   const sy=Math.floor((top+y)*scale);
    const band=Math.sin((top+y)/height*87)*grain*.09;
+   const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
+   const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
    for(let x=0;x<width;x++){
     const i=(y*width+x)*4;
-    const nx=(x+.5)/width-.5;
-    const luma=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;
-    const noise=(Math.random()-.5)*grain+band;
-    const fade=warmth*(15-(nx*nx+ny*ny)*64);
-    for(let c=0;c<3;c++){
-     const ink=grayscale?luma:data[i+c]+(luma-data[i+c])*warmth*.5;
-     data[i+c]=(ink-128)*run.contrast+128+noise+fade+tints[c];
+    const nx=(x+.5)/width-.5,sx=Math.floor(x*scale);
+    const noise=surfaceNoise(sx,sy,run.seed);
+    let r=data[i],g=data[i+1],b=data[i+2];
+    let luma=r*.2126+g*.7152+b*.0722;
+    switch(run.model){
+     case "Office":{
+      const threshold=halftone[(sy&3)*4+(sx&3)]*12+37;
+      const toner=clamp((luma-36)*1.5,0,255);
+      r=g=b=toner>threshold?248:23;
+      break;
+     }
+     case "Home":{
+      const offset=(y*width+Math.min(width-1,x+channelOffset))*4;
+      const light=-(nx*nx*64+ny*ny*22)+Math.sin(sy*.019)*5;
+      r=r*.73+data[offset]*.27+light+5;
+      g=g+light;
+      b=b*.65+data[offset+2]*.35+light+2;
+      break;
+     }
+     case "’80s":{
+      const offset=(y*width+Math.min(width-1,x+feedJitter))*4;
+      const copy=data[offset]*.2126+data[offset+1]*.7152+data[offset+2]*.0722;
+      const dropout=noise>.475&&copy<115?52:0;
+      r=g=b=clamp((copy-100)*1.28+104+exposure+noise*37+dropout,12,242);
+      break;
+     }
+     case "2000s":{
+      const block=surfaceNoise(sx>>3,sy>>3,run.seed)*19;
+      const seam=(sx%8===0||sy%8===0)?-5:0;
+      const tone=Math.round(luma/17)*17+block+seam;
+      r=tone+Math.round((r-luma)/24)*24;
+      g=tone+Math.round((g-luma)/24)*24;
+      b=tone+Math.round((b-luma)/24)*24;
+      break;
+     }
+     case "Film":{
+      const offset=(y*width+Math.min(width-1,x+haloOffset))*4;
+      const adjacent=Math.max(data[offset],data[offset+1],data[offset+2]);
+      const spill=Math.max(0,adjacent-Math.max(164,luma))*.26;
+      const shoulder=luma>168?(luma-168)*.32:0;
+      const emulsion=noise*(12+18*(1-Math.abs(luma-118)/137));
+      r=14+r*.96-shoulder+emulsion+spill;
+      g=9+g*.98-shoulder+emulsion+spill*.27;
+      b=14+b*.94-shoulder+emulsion*.82;
+      break;
+     }
+    }
+    luma=r*.2126+g*.7152+b*.0722;
+    const fade=noise*grain+band+warmth*(15-(nx*nx+ny*ny)*64);
+    if(grayscale){
+     data[i]=data[i+1]=data[i+2]=luma+fade;
+    }else{
+     const saturation=1-warmth*.5;
+     data[i]=luma+(r-luma)*saturation+fade+warmth*20;
+     data[i+1]=luma+(g-luma)*saturation+fade+warmth*7;
+     data[i+2]=luma+(b-luma)*saturation+fade-warmth*24;
     }
    }
   }
@@ -183,7 +246,7 @@ export function usePlaygroundScan(onSourceChange:()=>void){
  const [scanTime,setScanTime]=useState(4),[scanStatus,setScanStatus]=useState<"ready"|"scanning"|"complete">("ready");
  const [scanDpi,setScanDpi]=useState(150);
  const [scanModel,setScanModel]=useState<ScannerModel>("Clean");
- const [scanFinish,setScanFinish]=useState<ScanFinish>(scannerModels.Clean);
+ const [scanFinish,setScanFinish]=useState<ScanFinish>({paper:0,scratches:0,age:0,grayscale:false});
  const [scanMessage,setScanMessage]=useState("");
  const [saving,setSaving]=useState(false);
  const finishedScan=useRef<HTMLCanvasElement|null>(null);
@@ -202,7 +265,7 @@ export function usePlaygroundScan(onSourceChange:()=>void){
   finishedScan.current=null;
   setScanMessage("");
   scanRun.current={start:performance.now(),duration:scanTime*1000,direction:scanDirection,edge:0,
-   dpi:scanDpi,finish:scanFinish,contrast:scannerModels[scanModel].contrast,seed:Math.random()*4294967296>>>0};
+   dpi:scanDpi,finish:scanFinish,model:scanModel,seed:Math.random()*4294967296>>>0};
   setScanStatus("scanning");
  }
  async function saveScan(){
@@ -330,13 +393,10 @@ export function usePlaygroundScan(onSourceChange:()=>void){
     <label className="playground-scan-control">DPI<select value={scanDpi} onChange={event=>setScanDpi(Number(event.target.value))}>
      {[72,96,150,200,300,600].map(dpi=><option key={dpi} value={dpi}>{dpi} DPI</option>)}
     </select></label>
-    <label className="playground-scan-control">Scanner model<select value={scanModel} onChange={event=>{
-     const model=event.target.value as ScannerModel;
-     setScanModel(model);
-     setScanFinish(scannerModels[model]);
-    }}>
+    <label className="playground-scan-control">Imaging process<select value={scanModel} onChange={event=>setScanModel(event.target.value as ScannerModel)}>
      {Object.keys(scannerModels).map(model=><option key={model}>{model}</option>)}
     </select></label>
+    <p>{scannerModels[scanModel]}</p>
     <label className="playground-scan-check"><input type="checkbox" checked={scanFinish.grayscale}
      onChange={event=>setScanFinish(finish=>({...finish,grayscale:event.target.checked}))}/> Greyscale</label>
     {(["paper","scratches","age"] as const).map(key=><label key={key} className="playground-scan-control">
