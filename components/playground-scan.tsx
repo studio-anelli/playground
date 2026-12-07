@@ -157,22 +157,21 @@ async function encodeScan(canvas:HTMLCanvasElement,dpi:number){
    context.imageSmoothingQuality="high";
    context.drawImage(canvas,0,-top,width,height);
    const rgba=context.getImageData(0,0,width,rows).data;
-   const rowSize=width*3+1;
-   const rgb=new Uint8Array(rows*rowSize);
+   // PNG colour type 6 stores the same four channels as Canvas ImageData.
+   const pixelBytes=width*4;
+   const rowSize=pixelBytes+1;
+   const filtered=new Uint8Array(rows*rowSize);
    for(let y=0;y<rows;y++){
-    let from=y*width*4,to=y*rowSize+1;
-    for(let x=0;x<width;x++){
-     rgb[to++]=rgba[from++];rgb[to++]=rgba[from++];rgb[to++]=rgba[from++];
-    }
+    filtered.set(rgba.subarray(y*pixelBytes,(y+1)*pixelBytes),y*rowSize+1);
    }
-   controller.enqueue(rgb);
+   controller.enqueue(filtered);
    top+=rows;
    if(top===height)controller.close();
   },
  }).pipeThrough(new CompressionStream("deflate"));
  const header=new Uint8Array(13),info=new DataView(header.buffer);
  info.setUint32(0,width);info.setUint32(4,height);
- header[8]=8;header[9]=2;
+ header[8]=8;header[9]=6;
  const density=new Uint8Array(9),densityView=new DataView(density.buffer);
  const pixelsPerMeter=Math.round(dpi/.0254);
  densityView.setUint32(0,pixelsPerMeter);densityView.setUint32(4,pixelsPerMeter);density[8]=1;
