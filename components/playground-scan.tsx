@@ -9,7 +9,7 @@ const scannerModels = {
  "Office": "Monochrome toner, clipped whites and a coarse halftone.",
  "Home": "Uneven flatbed lighting and slight colour-channel misalignment.",
  "’80s": "Analogue copier with feed jitter, exposure bands and ink dropout.",
- "2000s": "Early digital scanner with harsh tonal steps and block compression artefacts.",
+ "2000s": "Early digital scanner with mild tonal steps and block compression artefacts.",
  "Film": "Colour emulsion with a soft highlight shoulder, grain and warm spill around bright edges.",
 } as const;
 type ScannerModel = keyof typeof scannerModels;
@@ -31,20 +31,39 @@ function scanSize(canvas:HTMLCanvasElement,dpi:number){
 
 // Apply the finish to the captured frame shared by the preview and PNG.
 function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRenderingContext2D,
- width:number,height:number,top:number,rows:number){
- context.imageSmoothingQuality="high";
- context.drawImage(canvas,0,-top,width,height);
+ width:number,height:number){
  const {paper,scratches,age,grayscale}=run.finish;
+ const unit=Math.max(width,height)/1100;
+ const horizontal=run.direction==="right";
+ context.imageSmoothingQuality="high";
+ context.drawImage(canvas,0,0,width,height);
+
+ const jamChance=Math.max(0,(paper-75)/25)*.35;
+ if(run.model==="Home"&&surfaceNoise(3,7,run.seed)+.5<jamChance){
+  const length=horizontal?width:height;
+  const start=Math.floor(length*(.48+surfaceNoise(5,9,run.seed)*.45));
+  const held=Math.max(1,Math.floor(length*.13));
+  const sample=Math.max(1,Math.floor(length*.012));
+  // Repeat a narrow slice while the feed stalls, then compress the rest of the scan.
+  if(horizontal){
+   context.drawImage(canvas,start,0,sample,height,start,0,held,height);
+   context.drawImage(canvas,start,0,width-start,height,start+held,0,width-start-held,height);
+  }else{
+   context.drawImage(canvas,0,start,width,sample,0,start,width,held);
+   context.drawImage(canvas,0,start,width,height-start,0,start+held,width,height-start-held);
+  }
+ }
+
  if(paper||age||grayscale||run.model!=="Clean"){
-  const pixels=context.getImageData(0,0,width,rows),data=pixels.data;
+  const pixels=context.getImageData(0,0,width,height),data=pixels.data;
   const warmth=age/100,grain=paper*.48;
-  const scale=1100/Math.max(width,height);
+  const scale=1/unit;
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
-  for(let y=0;y<rows;y++){
-   const ny=(top+y+.5)/height-.5;
-   const sy=Math.floor((top+y)*scale);
-   const band=Math.sin((top+y)/height*87)*grain*.09;
+  for(let y=0;y<height;y++){
+   const ny=(y+.5)/height-.5;
+   const sy=Math.floor(y*scale);
+   const band=Math.sin(y/height*87)*grain*.09;
    const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
    const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
    for(let x=0;x<width;x++){
@@ -76,12 +95,12 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       break;
      }
      case "2000s":{
-      const block=surfaceNoise(sx>>3,sy>>3,run.seed)*19;
-      const seam=(sx%8===0||sy%8===0)?-5:0;
-      const tone=Math.round(luma/17)*17+block+seam;
-      r=tone+Math.round((r-luma)/24)*24;
-      g=tone+Math.round((g-luma)/24)*24;
-      b=tone+Math.round((b-luma)/24)*24;
+      const block=surfaceNoise(sx>>2,sy>>2,run.seed)*5;
+      const seam=(sx%4===0||sy%4===0)?-1:0;
+      const toneShift=(Math.round(luma/8)*8-luma)*.45+block+seam;
+      r+=toneShift;
+      g+=toneShift;
+      b+=toneShift;
       break;
      }
      case "Film":{
@@ -110,20 +129,48 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   }
   context.putImageData(pixels,0,0);
  }
- const unit=Math.max(width,height)/1100;
+ const blur=run.model==="Office"?Math.max(0,(age-65)/35)*2.1*unit:0;
+ if(blur){
+  const sharp=document.createElement("canvas");
+  sharp.width=width;
+  sharp.height=height;
+  const sharpContext=sharp.getContext("2d");
+  if(sharpContext){
+   sharpContext.drawImage(context.canvas,0,0);
+   context.save();
+   context.globalAlpha=.16;
+   // Offset toner samples soften the finished scan without relying on Canvas filters.
+   for(const [x,y] of [[-1,0],[1,0],[0,-1],[0,1]]){
+    context.drawImage(sharp,(x-1)*blur,(y-1)*blur,width+2*blur,height+2*blur);
+   }
+   context.restore();
+  }
+ }
  let seed=run.seed;
  function random(){
   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
   return seed/4294967296;
  }
  for(let i=0;i<Math.round(scratches*.36);i++){
-  const x=random()*width,y=random()*height-top;
+  const x=random()*width,y=random()*height;
   context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
   context.lineWidth=(.4+random()*1.5)*unit;
   context.beginPath();
   context.moveTo(x,y);
-  context.lineTo(x+(random()-.5)*3*unit,y+(random()*.55+.03)*height);
+  const drift=(random()-.5)*3*unit;
+  const length=(random()*.55+.03)*(horizontal?width:height);
+  context.lineTo(x+(horizontal?length:drift),y+(horizontal?drift:length));
   context.stroke();
+ }
+ if(run.model==="2000s"){
+  const dustCount=Math.round(Math.max(0,scratches-70)*.6);
+  for(let i=0;i<dustCount;i++){
+   const x=random()*width,y=random()*height;
+   context.fillStyle=i%4?"rgba(255,255,255,.32)":"rgba(0,0,0,.26)";
+   context.beginPath();
+   context.ellipse(x,y,(.55+random()*1.1)*unit,(.4+random()*.7)*unit,random()*Math.PI,0,Math.PI*2);
+   context.fill();
+  }
  }
 }
 
@@ -156,7 +203,7 @@ async function encodeScan(canvas:HTMLCanvasElement,dpi:number){
    // Encode the finished preview in bounded strips, including large 600 DPI files.
    context.imageSmoothingQuality="high";
    context.drawImage(canvas,0,-top,width,height);
-   const rgba=context.getImageData(0,0,width,rows).data;
+   const rgba=context.getImageData(0,0,width,height).data;
    // PNG colour type 6 stores the same four channels as Canvas ImageData.
    const pixelBytes=width*4;
    const rowSize=pixelBytes+1;
@@ -319,7 +366,7 @@ export function usePlaygroundScan(onSourceChange:()=>void){
       raw.width=width;raw.height=height;
       const snapshot=raw.getContext("2d",{alpha:false});
       if(!snapshot)throw new Error("Scan processing failed");
-      drawFinish(scanOutput,run,snapshot,width,height,0,height);
+      drawFinish(scanOutput,run,snapshot,width,height);
       scanContext.drawImage(raw,0,0);
       finishedScan.current=raw;
       const size=scanSize(raw,run.dpi);
