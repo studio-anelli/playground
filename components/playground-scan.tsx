@@ -197,7 +197,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
  }
  const scratchCount=Math.round(scratches*.18);
  const fullLengthChance=Math.max(0,(scratches-30)/70)*.22;
- const fullLength=surfaceNoise(13,17,run.seed)+.5<fullLengthChance;
+ const fullLength=scratches>=90||surfaceNoise(13,17,run.seed)+.5<fullLengthChance;
  for(let i=0;i<scratchCount;i++){
   const x=random()*width,y=random()*height;
   context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
