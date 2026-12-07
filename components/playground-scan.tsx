@@ -57,9 +57,12 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
 
  if(paper||age||grayscale||run.model!=="Clean"){
   const pixels=context.getImageData(0,0,width,height),data=pixels.data;
-  const warmth=age/100;
+  const aging=age/100;
+  const monochrome=run.model==="Office"||run.model==="’80s";
+  const warmth=run.model==="Film"||monochrome?0:aging;
+  const dyeFade=run.model==="Film"?aging:0;
   const softPaper=run.model==="Home"||run.model==="Film";
-  const grain=paper*.48*(softPaper?1-.5*paper/100:1);
+  const grain=paper*.48*(softPaper?1-.5*paper/100:1)*(run.model==="Film"?.65:1);
   const filmAge=run.model==="Film"&&!grayscale?Math.max(0,(age-65)/35):0;
   const scale=1/unit;
   const filmSource=filmAge?data.slice():null;
@@ -117,8 +120,8 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       const offset=(y*width+Math.min(width-1,x+haloOffset))*4;
       const adjacent=Math.max(data[offset],data[offset+1],data[offset+2]);
       const spill=Math.max(0,adjacent-Math.max(164,luma))*.26;
-      const shoulder=luma>168?(luma-168)*.32:0;
-      const emulsion=noise*(12+18*(1-Math.abs(luma-118)/137));
+      const shoulder=Math.max(0,luma-168)*(.32+dyeFade*.14);
+      const emulsion=noise*(8+13*(1-Math.abs(luma-118)/137));
       r=14+r*.96-shoulder+emulsion+spill;
       g=9+g*.98-shoulder+emulsion+spill*.27;
       b=14+b*.94-shoulder+emulsion*.82;
@@ -140,7 +143,24 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
     }
     luma=r*.2126+g*.7152+b*.0722;
     const fade=noise*grain+band+warmth*(15-(nx*nx+ny*ny)*64);
-    if(grayscale){
+    if(monochrome){
+     const highlight=clamp((luma-65)/170,0,1);
+     data[i]=data[i+1]=data[i+2]=luma+fade+24*aging*highlight**1.5;
+    }else if(dyeFade){
+     const shadowLift=13*dyeFade*(1-clamp(luma/255,0,1));
+     if(grayscale){
+      data[i]=data[i+1]=data[i+2]=luma+fade+shadowLift;
+     }else{
+      // Broad, overlapping patches of dye fade, with a different cast in the shadows.
+      const cloud=Math.sin(nx*7+ny*5)*.64+Math.sin(nx*13-ny*9)*.36;
+      const tint=dyeFade*(.6+.4*Math.sin(nx*4-ny*6));
+      const saturation=1-dyeFade*(.12+.12*(cloud+1));
+      const base=luma+fade+shadowLift;
+      data[i]=base+(r-luma)*saturation+tint*(8+cloud*22);
+      data[i+1]=base+(g-luma)*saturation-tint*cloud*15;
+      data[i+2]=base+(b-luma)*saturation+tint*(10-cloud*9);
+     }
+    }else if(grayscale){
      data[i]=data[i+1]=data[i+2]=luma+fade;
     }else{
      const saturation=1-warmth*.5;
