@@ -31,6 +31,109 @@ const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
 const rgb=(hex:string):[number,number,number]=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255) as [number,number,number];
 const hash=(x:number,y:number)=>{const a=Math.sin(x*127.1+y*311.7)*43758.5453;return a-Math.floor(a)};
 const oscValue=(o:DelayWave,t:number,beatClock:number)=>{const p=(o.sync?beatClock/divisionBeats[o.division??"1/4"]:t*o.rate)+o.phase;switch(o.shape){case "triangle":return 1-4*Math.abs(p-Math.floor(p)-.5);case "square":return Math.sin(p*Math.PI*2)>0?1:-1;case "noise":return hash(Math.floor(p*7),9)*2-1;case "ramp":return 2*(p-Math.floor(p))-1;default:return Math.sin(p*Math.PI*2)}};
+const elektro96Preset:GridDelayPreset={
+  "kind": "grid-delay-machine",
+  "version": 1,
+  "settings": {
+    "deformAmount": 76,
+    "deformFrequency": 9,
+    "deformFlow": 1,
+    "columns": 1,
+    "rows": 1,
+    "spacing": 0,
+    "delay": 4.4,
+    "speed": 3,
+    "amplitude": 100,
+    "scale": 55,
+    "fontSize": 64,
+    "weight": 100,
+    "tracking": -7,
+    "lineHeight": 0.8,
+    "positionX": 0,
+    "positionY": 0,
+    "rotation": 0
+  },
+  "text": "ELEKTRO \n96\nMUSIC",
+  "font": "Arial, Helvetica, sans-serif",
+  "align": "center",
+  "vertical": "middle",
+  "motion": "rotation",
+  "pattern": "radial",
+  "deformation": "rigid",
+  "ink": "#ff40ff",
+  "background": "#0433ff",
+  "blend": "source-over",
+  "waves": [
+    {
+      "shape": "sine",
+      "rate": 0.01,
+      "depth": 75,
+      "phase": 0,
+      "enabled": true
+    },
+    {
+      "shape": "triangle",
+      "rate": 0.13,
+      "depth": 65,
+      "phase": 0,
+      "enabled": true
+    },
+    {
+      "shape": "sine",
+      "rate": 1.08,
+      "depth": 62,
+      "phase": 0,
+      "enabled": true
+    }
+  ],
+  "patches": [
+    {
+      "id": "c2-inkHue",
+      "wave": 2,
+      "target": "inkHue",
+      "amount": 100
+    }
+  ],
+  "gains": {},
+  "linked": true,
+  "grid": false,
+  "playing": true,
+  "quality": "fluid",
+  "transport": {
+    "bpm": 120,
+    "delaySync": false,
+    "delayDivision": "1 bar"
+  },
+  "backgroundInside": true,
+  "delay": {
+    "mode": "image",
+    "blackHold": 35,
+    "type": "digital",
+    "echoMix": 55,
+    "tapeWear": 40,
+    "warpSpeed": 1,
+    "waveBlend": "replace"
+  },
+  "globalLens": {
+    "enabled": false,
+    "mode": "fisheye",
+    "strength": 65,
+    "size": 90,
+    "growth": 1
+  },
+  "feedback": {
+    "enabled": false,
+    "amount": 55,
+    "decay": 88,
+    "refresh": 33,
+    "blend": "screen",
+    "zoom": 0.5,
+    "drift": 0,
+    "rotation": 0,
+    "warp": 0
+  },
+  "image": null
+};
 const presetStorageKey="playground:memory-field:presets";
 type SavedPreset={name:string;value:GridDelayPreset};
 type OutputSize={width:number;height:number};
@@ -193,8 +296,7 @@ export default function GridDelayMachine(){
   if(!base)return;
   switch(id){
    case "default":void applyPreset(base,"Memory Field");break;
-   case "ripple":void applyPreset({...base,motion:"orbit",pattern:"wave",ink:"#d9ff53",settings:{...base.settings,columns:18,rows:18,delay:1.6,amplitude:42}},"Ripple");break;
-   case "warp":void applyPreset({...base,motion:"rotation",pattern:"cascade",ink:"#ff8748",delay:{...base.delay,type:"domain-warp",echoMix:68},settings:{...base.settings,columns:12,rows:8,delay:2.5,amplitude:35}},"Warp cascade");break;
+   case "elektro-96":void applyPreset(elektro96Preset,"96 ELEKTRO");break;
    default:{
     const entry=savedPresets[Number(id.slice(5))];
     if(entry)void applyPreset(entry.value,entry.name);
@@ -674,7 +776,7 @@ export default function GridDelayMachine(){
    <fieldset disabled={!!exportJob}>
     <select aria-label="Load preset" defaultValue="" onChange={event=>{loadNamedPreset(event.currentTarget.value);event.currentTarget.value="";}}>
      <option value="" disabled>Presets</option><option value="default">Memory Field · Default</option>
-     <option value="ripple">Ripple</option><option value="warp">Warp cascade</option>
+     <option value="elektro-96">96 ELEKTRO</option>
      {savedPresets.map((entry,index)=><option key={entry.name} value={`user-${index}`}>{entry.name}</option>)}
     </select>
     <input aria-label="Preset name" placeholder="Preset name" maxLength={60} value={presetName} onChange={event=>setPresetName(event.target.value)} onKeyDown={event=>{if(event.key==="Enter")saveNamedPreset();}}/>
