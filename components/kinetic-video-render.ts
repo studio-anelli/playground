@@ -45,8 +45,10 @@ export async function renderVideo(canvas: HTMLCanvasElement, seconds: number, si
     const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); encodedBytes += data.length;
     if (encodedBytes > 512 * 1024 * 1024) { failure = new Error('Video exceeded 512 MB. Try a shorter duration.'); return; }
     if (chunk.type !== 'key') { failure = new Error('The encoder did not honour independent-frame encoding.'); return; }
+    // Encoders can round timestamps to a coarser clock than WebCodecs' microseconds.
     const index = Math.round(chunk.timestamp * fps / 1000000);
-    samples.push({ data, timestamp: chunk.timestamp, duration: Math.round((index + 1) * 1000000 / fps) - Math.round(index * 1000000 / fps) });
+    const timestamp = Math.round(index * 1000000 / fps);
+    samples.push({ data, timestamp, duration: Math.round((index + 1) * 1000000 / fps) - timestamp });
     const configData = metadata?.decoderConfig?.description;
     if (configData) description = (ArrayBuffer.isView(configData) ? new Uint8Array(configData.buffer, configData.byteOffset, configData.byteLength) : new Uint8Array(configData as ArrayBuffer)).slice();
   }, error: error => { failure = error; } });
@@ -66,8 +68,11 @@ export async function renderVideo(canvas: HTMLCanvasElement, seconds: number, si
     }
     // Independent frames can safely be sorted by their presentation timestamp.
     samples.sort((a, b) => a.timestamp - b.timestamp);
-    if (samples.length !== total || samples.some((sample, index) => sample.timestamp !== Math.round(index * 1000000 / fps))) {
+    if (samples.length !== total) {
       throw new Error(`The encoder returned ${samples.length} of ${total} requested frames. Try 30 fps or a smaller output size.`);
+    }
+    if (samples.some((sample, index) => sample.timestamp !== Math.round(index * 1000000 / fps))) {
+      throw new Error('The encoder returned duplicate or unexpected frame timestamps.');
     }
     signal.throwIfAborted(); return muxAVC(width, height, description, samples);
   } finally { signal.removeEventListener('abort', abort); if (encoder.state !== 'closed') encoder.close(); }
