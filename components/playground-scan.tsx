@@ -4,6 +4,7 @@ import "./playground-scan.css";
 
 const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
 type ScanDirection = "down"|"right";
+const sweepTimes=[.4,.6,.8,...Array.from({length:19},(_,index)=>1+index*.5)];
 const scannerModels = {
  "Clean": "Straight capture with the optional finish controls.",
  "Office": "Monochrome toner, clipped whites and a coarse halftone.",
@@ -301,7 +302,9 @@ export function usePlaygroundScan(onSourceChange:()=>void){
  const scanModeRef=useRef(false),scanRun=useRef<ScanRun|null>(null);
  const scanOffset=useRef({x:0,y:0}),scanDrag=useRef<{id:number;x:number;y:number}|null>(null);
  const [scanMode,setScanMode]=useState(false),[scanDirection,setScanDirection]=useState<ScanDirection>("down");
- const [scanTime,setScanTime]=useState(4),[scanStatus,setScanStatus]=useState<"ready"|"scanning"|"complete">("ready");
+ const [sweepIndex,setSweepIndex]=useState(()=>sweepTimes.indexOf(4));
+ const scanTime=sweepTimes[sweepIndex];
+ const [scanStatus,setScanStatus]=useState<"ready"|"scanning"|"complete">("ready");
  const [scanDpi,setScanDpi]=useState(150);
  const [scanModel,setScanModel]=useState<ScannerModel>("Clean");
  const [scanFinish,setScanFinish]=useState<ScanFinish>({paper:0,scratches:0,age:0,grayscale:false});
@@ -446,7 +449,8 @@ export function usePlaygroundScan(onSourceChange:()=>void){
      <option value="down">Top to bottom</option><option value="right">Left to right</option>
     </select></label>
     <label className="playground-scan-control">Sweep time <output>{scanTime} s</output>
-     <input type="range" min={1} max={10} step={.5} value={scanTime} onChange={event=>setScanTime(Number(event.target.value))}/>
+     <input type="range" min={0} max={sweepTimes.length-1} step={1} value={sweepIndex}
+      aria-valuetext={`${scanTime} seconds`} onChange={event=>setSweepIndex(event.currentTarget.valueAsNumber)}/>
     </label>
     <label className="playground-scan-control">DPI<select value={scanDpi} onChange={event=>setScanDpi(Number(event.target.value))}>
      {[72,96,150,200,300,600].map(dpi=><option key={dpi} value={dpi}>{dpi} DPI</option>)}
