@@ -393,3 +393,10 @@ label.gd-grid-link input{width:15px;height:15px;accent-color:#edeae3}
   padding:12px 10px 14px;
  }
 }
+
+.gd-stage .gd-scan-canvas{display:none;position:absolute;inset:0;touch-action:none;cursor:grab}
+.gd-stage .gd-scan-canvas.is-active{display:block}
+.gd-stage .gd-scan-canvas:active{cursor:grabbing}
+.gd-scan-head{position:absolute;top:0;left:0;width:100%;height:2px;background:#d9ff53;pointer-events:none}
+.gd-scan-head-vertical{width:2px;height:100%}
+.gd-stage-bottom div{flex-wrap:wrap;justify-content:flex-end}
