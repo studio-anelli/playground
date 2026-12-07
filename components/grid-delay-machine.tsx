@@ -38,15 +38,18 @@ type ExportDriver={
  start:(size:OutputSize)=>{canvas:HTMLCanvasElement;frame:(seconds:number)=>void;close:()=>void};
 };
 
-function download(blob:Blob,name:string){
- const url=URL.createObjectURL(blob),link=document.createElement("a");
- link.href=url;link.download=name;link.click();
- window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+function formatAspect(format:string,screen:OutputSize){
+ return format==="square"?1:format==="landscape"?16/9:format==="portrait"?9/16:screen.width/Math.max(1,screen.height);
+}
+function outputSize(aspect:number,resolution:number):OutputSize{
+ const even=(value:number)=>Math.max(2,Math.round(value/2)*2);
+ return {width:even(resolution*Math.min(1,aspect)),height:even(resolution*Math.min(1,1/aspect))};
 }
 function Control({name,value,onChange}:{name:Param;value:number;onChange:(n:number)=>void}){const [label,min,max,step,unit]=specs[name];return <GridDelayKnob name={label} min={min} max={max} step={step} value={value} unit={unit} onChange={onChange}/>}
 
 function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T[];selected:T;onSelect:(v:T)=>void}){return <div className="gd-pills">{values.map(v=><button type="button" key={v} className={selected===v?"selected":""} onClick={()=>onSelect(v)}>{v}</button>)}</div>}
 export default function GridDelayMachine(){
+ const artwork=useRef<HTMLDivElement>(null);
  const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),presetFile=useRef<HTMLInputElement>(null),image=useRef<HTMLImageElement|null>(null);
  const scan=usePlaygroundScan(()=>{dirtyRef.current=true});
  const settingsRef=useRef(defaults),oscRef=useRef<DelayWave[]>([{shape:"sine",rate:.01,depth:75,phase:0,enabled:true},{shape:"triangle",rate:.13,depth:65,phase:0,enabled:true},{shape:"sine",rate:1.08,depth:62,phase:0,enabled:true}]),patchRef=useRef<DelayPatch[]>([{id:"c2-inkHue",wave:2,target:"inkHue",amount:100}]);
@@ -76,6 +79,17 @@ export default function GridDelayMachine(){
  const [savedPresets,setSavedPresets]=useState<SavedPreset[]>([]);
  const [presetName,setPresetName]=useState("");
  const [outputOpen,setOutputOpen]=useState(false),[format,setFormat]=useState("screen"),[resolution,setResolution]=useState(1920);
+ const [stageSize,setStageSize]=useState<OutputSize>({width:1,height:1});
+ const formatRef=useRef("screen");
+ const [savedFile,setSavedFile]=useState<{blob:Blob;name:string}|null>(null);
+ const [downloadUrl,setDownloadUrl]=useState("");
+ const exportSize=outputSize(formatAspect(format,stageSize),resolution);
+ useEffect(()=>{
+  if(!savedFile){setDownloadUrl("");return;}
+  const url=URL.createObjectURL(savedFile.blob);
+  setDownloadUrl(url);
+  return ()=>URL.revokeObjectURL(url);
+ },[savedFile]);
  const [duration,setDuration]=useState(5),[fps,setFps]=useState<30|60>(30);
  const [exportJob,setExportJob]=useState<"png"|"render"|"record"|null>(null);
  const [exportProgress,setExportProgress]=useState(0),[exportMessage,setExportMessage]=useState("");
@@ -249,13 +263,10 @@ export default function GridDelayMachine(){
  async function startRender(kind:"png"|"render"){
   const renderer=driver.current,host=stage.current;
   if(!renderer||!host||abortExport.current||recording.current)return;
-  const aspect=format==="screen"?host.clientWidth/Math.max(1,host.clientHeight):
-   format==="square"?1:format==="landscape"?16/9:9/16;
-  const even=(value:number)=>Math.max(2,Math.round(value/2)*2);
-  const size={width:even(resolution*Math.min(1,aspect)),height:even(resolution*Math.min(1,1/aspect))};
+  const size=outputSize(formatAspect(format,{width:host.clientWidth,height:host.clientHeight}),resolution);
   const controller=new AbortController();
   ++presetLoadId.current;
-  abortExport.current=controller;setExportJob(kind);setExportProgress(0);setExportMessage("");
+  abortExport.current=controller;setExportJob(kind);setExportProgress(0);setExportMessage("");setSavedFile(null);
   let job:ReturnType<ExportDriver["start"]>|undefined;
   try{
    job=renderer.start(size);
@@ -266,11 +277,11 @@ export default function GridDelayMachine(){
     blob=await new Promise<Blob>((resolve,reject)=>target.canvas.toBlob(value=>value?resolve(value):reject(new Error("PNG encoding failed.")),"image/png"));
    }else{
     blob=await renderVideo(target.canvas,duration,controller.signal,index=>target.frame(index/fps),
-     (done,total)=>setExportProgress(done/total),fps);
+     (done,total)=>setExportProgress(done/total),fps,"quality");
    }
    controller.signal.throwIfAborted();
-   download(blob,`memory-field-${size.width}x${size.height}.${kind==="png"?"png":"mp4"}`);
-   setExportMessage(`Saved · ${size.width} × ${size.height}${kind==="render"?` · ${fps} fps`:""}`);
+   setSavedFile({blob,name:`memory-field-${size.width}x${size.height}.${kind==="png"?"png":"mp4"}`});
+   setExportMessage(`Ready to save · ${size.width} × ${size.height}${kind==="render"?` · ${fps} fps`:""}`);
   }catch(error){
    if(driver.current)setExportMessage(controller.signal.aborted?"Render cancelled.":error instanceof Error?error.message:"Export failed.");
   }finally{
@@ -286,11 +297,12 @@ export default function GridDelayMachine(){
   const surface=canvas.current;
   const {width,height}=surface;
   try{
+   setSavedFile(null);
    recording.current=recordCanvas(surface,duration,(blob,error)=>{
     recording.current=null;setExportJob(null);
     if(!blob){setExportMessage(error??"Recording failed.");return;}
-    download(blob,`memory-field-${width}x${height}.${blob.type.includes("mp4")?"mp4":"webm"}`);
-    setExportMessage(`Recording saved · ${width} × ${height}`);
+    setSavedFile({blob,name:`memory-field-${width}x${height}.${blob.type.includes("mp4")?"mp4":"webm"}`});
+    setExportMessage(`Recording ready · ${width} × ${height}`);
    });
    setExportJob("record");setExportMessage("Recording at the current canvas size.");
   }catch(error){setExportMessage(error instanceof Error?error.message:"Recording unavailable.");}
@@ -314,8 +326,14 @@ export default function GridDelayMachine(){
   let measureSince=0,measureFrames=0,measureSlow=0,sourceMs=0,captureMs=0,submitMs=0;
   function resize(){
    if(exporting)return;
-   const box=output.getBoundingClientRect();
-   const width=Math.max(1,Math.round(box.width)),height=Math.max(1,Math.round(box.height));
+   const host=stage.current,frame=artwork.current;
+   if(!host||!frame)return;
+   const box={width:Math.max(1,host.clientWidth),height:Math.max(1,host.clientHeight)};
+   setStageSize(previous=>previous.width===box.width&&previous.height===box.height?previous:box);
+   const ratio=formatAspect(formatRef.current,box);
+   const width=Math.max(1,Math.round(Math.min(box.width,box.height*ratio)));
+   const height=Math.max(1,Math.round(Math.min(box.height,box.width/ratio)));
+   frame.style.width=`${width}px`;frame.style.height=`${height}px`;
    const renderScale=qualityRef.current==="sharp"?2:qualityRef.current==="fluid"?1.25:1.5;
    const quality=Math.min(window.devicePixelRatio||1,renderScale);
    if(failed||width===w&&height===h&&quality===dpr&&gpu&&!qualityChanged)return;
@@ -339,6 +357,7 @@ export default function GridDelayMachine(){
   const observer=new ResizeObserver(resize);
   const onQualityChange=()=>{qualityChanged=true;failed=false;resize()};
   window.addEventListener("grid-delay-quality-change",onQualityChange);
+  window.addEventListener("grid-delay-format-change",resize);
   const contextLost=(event:Event)=>{
    event.preventDefault();liveContextLost=true;
    if(!exporting)gpu=null;
@@ -348,7 +367,7 @@ export default function GridDelayMachine(){
   };
   output.addEventListener("webglcontextlost",contextLost);
   output.addEventListener("webglcontextrestored",contextRestored);
-  observer.observe(output);
+  if(stage.current)observer.observe(stage.current);
   resize();
   function modulated(t:number){
    const p={...settingsRef.current,inkHue:0,bgHue:0,blendOffset:0,
@@ -628,6 +647,7 @@ export default function GridDelayMachine(){
    disposed=true;driver.current=null;abortExport.current?.abort();recording.current?.cancel();recording.current=null;
    cancelAnimationFrame(raf);observer.disconnect();
    window.removeEventListener("grid-delay-quality-change",onQualityChange);
+   window.removeEventListener("grid-delay-format-change",resize);
    output.removeEventListener("webglcontextlost",contextLost);
    output.removeEventListener("webglcontextrestored",contextRestored);
    gpu?.dispose();
@@ -636,7 +656,7 @@ export default function GridDelayMachine(){
  const control=(k:Param)=><Control key={k} name={k} value={params[k]} onChange={v=>change(k,v)}/>;
  return <main className="gd-machine" style={{"--gd-paper":"#edeae3"} as CSSProperties}>
   <header className="gd-top" inert={exportJob==="render"||exportJob==="png"}><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>
-  <div className={"gd-workspace"+(open?"":" gd-no-panel")} inert={exportJob==="render"||exportJob==="png"}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} disabled={exportJob==="record"} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
+  <div className={"gd-workspace"+(open?"":" gd-no-panel")} inert={exportJob==="render"||exportJob==="png"}><div ref={stage} className="gd-stage"><div ref={artwork} className="gd-artwork"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}</div>{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} disabled={exportJob==="record"} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
   <aside className={"gd-patch-rack"+(patchOpen?"":" is-collapsed")} aria-label="Patch bay" aria-expanded={patchOpen}>
    <div className="gd-patch-rack-head"><strong>PATCH / MODULATION</strong><button type="button" onClick={()=>setPatchOpen(v=>!v)} aria-label={patchOpen?"Collapse patch rack":"Expand patch rack"} aria-expanded={patchOpen}>{patchOpen?"−":"+"}</button></div>
    {patchOpen&&<div className="gd-patch-rack-scroll"><div className="gd-block gd-module gd-bpm-module"><h2><span>TRANSPORT / MASTER CLOCK</span><span className="gd-module-led">●</span></h2><div className="gd-controls gd-one-knob"><GridDelayKnob name="Tempo" value={bpm} min={40} max={240} step={1} unit="BPM" onChange={changeBpm}/></div></div><GridDelayPatchBay waves={osc} patches={patches} gains={patchGains} bpm={bpm} onWaves={changeWaves} onPatches={changePatches} onGain={changePatchGain}/></div>}
@@ -665,7 +685,7 @@ export default function GridDelayMachine(){
    {outputOpen&&<section className="gd-output-panel" id="gd-output-panel" aria-label="Render output">
     <header><strong>Output</strong><button type="button" aria-label="Close output" onClick={()=>setOutputOpen(false)}>×</button></header>
     <fieldset disabled={!!exportJob}>
-     <label>Format<select value={format} onChange={event=>setFormat(event.target.value)}>
+     <label>Format<select value={format} onChange={event=>{formatRef.current=event.target.value;setFormat(event.target.value);window.dispatchEvent(new Event("grid-delay-format-change"));}}>
       <option value="screen">Canvas ratio</option><option value="square">Square · 1:1</option><option value="landscape">Landscape · 16:9</option><option value="portrait">Portrait · 9:16</option>
      </select></label>
      <label>Long edge<select value={resolution} onChange={event=>setResolution(Number(event.target.value))}>
@@ -676,13 +696,15 @@ export default function GridDelayMachine(){
      </select></label>
      <label>Render FPS<select value={fps} onChange={event=>setFps(Number(event.target.value) as 30|60)}><option value={30}>30 fps</option><option value={60}>60 fps</option></select></label>
     </fieldset>
+    <p className="gd-output-size">Export size <strong>{exportSize.width} × {exportSize.height} px</strong></p>
     <div className="gd-output-actions">
      <button type="button" disabled={!!exportJob||scan.active} onClick={()=>void startRender("png")}>PNG</button>
      <button type="button" disabled={scan.active||exportJob==="render"||exportJob==="png"} onClick={toggleRecording}>{exportJob==="record"?"Stop & save":"Record"}</button>
      <button type="button" disabled={scan.active||exportJob==="record"||exportJob==="png"} onClick={()=>exportJob==="render"?abortExport.current?.abort():void startRender("render")}>{exportJob==="render"?"Cancel render":"Render MP4"}</button>
     </div>
+    {savedFile&&downloadUrl&&<a className="gd-output-download" href={downloadUrl} download={savedFile.name}>Save {savedFile.name.split(".").at(-1)?.toUpperCase()}</a>}
     {exportJob==="render"&&<progress aria-label="Render progress" value={exportProgress} max={1}/>}
-    <p role="status">{exportMessage||(scan.active?"Close Scan mode to render the grid. Scan PNG is available in Scan mode.":"PNG and MP4 render at the selected size with fresh delay history. Live recording uses the canvas size.")}</p>
+    <p role="status">{exportMessage||(scan.active?"Close Scan mode to render the grid. Scan PNG is available in Scan mode.":"The frame previews the output ratio. PNG and MP4 render at the size above with fresh delay history. Live recording uses the preview resolution.")}</p>
    </section>}
   </footer>
  </main>;

@@ -30,12 +30,12 @@ export function muxAVC(width: number, height: number, description: Uint8Array, s
   const moov = box('moov', mvhd, box('trak', tkhd, box('mdia', mdhd, hdlr, minf)));
   return new Blob([ftyp.buffer as ArrayBuffer, mdat.buffer as ArrayBuffer, moov.buffer as ArrayBuffer], { type: 'video/mp4' });
 }
-export async function renderVideo(canvas: HTMLCanvasElement, seconds: number, signal: AbortSignal, drawFrame: (index: number) => void, progress: (done: number, total: number) => void, fps: 30 | 60 = 30) {
+export async function renderVideo(canvas: HTMLCanvasElement, seconds: number, signal: AbortSignal, drawFrame: (index: number) => void, progress: (done: number, total: number) => void, fps: 30 | 60 = 30, latencyMode: VideoEncoderConfig['latencyMode'] = 'realtime') {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') throw new Error('Frame rendering is unavailable in this browser. Live Record is still available.');
   const width = canvas.width, height = canvas.height, total = seconds * fps;
   let config: VideoEncoderConfig | undefined;
   for (const codec of ['avc1.64003c', 'avc1.640034', 'avc1.42003c', 'avc1.420034']) {
-    const candidate: VideoEncoderConfig = { codec, width, height, framerate: fps, bitrate: Math.min(60000000, Math.max(16000000, width * height * 6)), latencyMode: 'realtime', avc: { format: 'avc' } };
+    const candidate: VideoEncoderConfig = { codec, width, height, framerate: fps, bitrate: Math.min(60000000, Math.max(16000000, width * height * 6)), latencyMode, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(candidate)).supported) { config = candidate; break; } } catch { /* Try another AVC profile. */ }
   }
   signal.throwIfAborted();
@@ -59,11 +59,16 @@ export async function renderVideo(canvas: HTMLCanvasElement, seconds: number, si
       drawFrame(i);
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1000000 / fps), duration: Math.round((i + 1) * 1000000 / fps) - Math.round(i * 1000000 / fps) });
       try { encoder.encode(frame, { keyFrame: true }); } finally { frame.close(); }
-      // Bounded encoder queue; wall-clock delays never advance the animation timeline.
-      await encoder.flush(); signal.throwIfAborted(); if (failure) throw failure;
-      progress(i + 1, total); await new Promise(resolve => setTimeout(resolve, 0));
+      if (latencyMode === 'realtime' || (i + 1) % 4 === 0 || i + 1 === total) {
+        await encoder.flush(); signal.throwIfAborted(); if (failure) throw failure;
+        progress(i + 1, total); await new Promise(resolve => setTimeout(resolve, 0));
+      }
     }
-    if (samples.length !== total) throw new Error('The encoder did not return every frame.');
+    // Independent frames can safely be sorted by their presentation timestamp.
+    samples.sort((a, b) => a.timestamp - b.timestamp);
+    if (samples.length !== total || samples.some((sample, index) => sample.timestamp !== Math.round(index * 1000000 / fps))) {
+      throw new Error(`The encoder returned ${samples.length} of ${total} requested frames. Try 30 fps or a smaller output size.`);
+    }
     signal.throwIfAborted(); return muxAVC(width, height, description, samples);
   } finally { signal.removeEventListener('abort', abort); if (encoder.state !== 'closed') encoder.close(); }
 }
