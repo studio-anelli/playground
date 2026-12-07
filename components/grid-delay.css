@@ -393,3 +393,5 @@ label.gd-grid-link input{width:15px;height:15px;accent-color:#edeae3}
   padding:12px 10px 14px;
  }
 }
+
+.gd-stage-bottom div{flex-wrap:wrap;justify-content:flex-end}

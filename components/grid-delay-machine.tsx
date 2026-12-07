@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "./grid-delay.css";
+import {usePlaygroundScan} from "./playground-scan";
 import GridDelayKnob from "./grid-delay-knob";
 import GridDelayPatchBay, {type DelayWave,type DelayPatch,type DelayTarget,type DelayInputGains,knownTargets,beatDivisions,divisionBeats,syncSeconds,type BeatDivision} from "./grid-delay-patch-bay";
 import {createDelayGPU, type DelayGPU, type DelayQuality} from "./grid-delay-gpu";
@@ -33,6 +34,7 @@ function Control({name,value,onChange}:{name:Param;value:number;onChange:(n:numb
 function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T[];selected:T;onSelect:(v:T)=>void}){return <div className="gd-pills">{values.map(v=><button type="button" key={v} className={selected===v?"selected":""} onClick={()=>onSelect(v)}>{v}</button>)}</div>}
 export default function GridDelayMachine(){
  const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),presetFile=useRef<HTMLInputElement>(null),image=useRef<HTMLImageElement|null>(null);
+ const scan=usePlaygroundScan(()=>{dirtyRef.current=true});
  const settingsRef=useRef(defaults),oscRef=useRef<DelayWave[]>([{shape:"sine",rate:.01,depth:75,phase:0,enabled:true},{shape:"triangle",rate:.13,depth:65,phase:0,enabled:true},{shape:"sine",rate:1.08,depth:62,phase:0,enabled:true}]),patchRef=useRef<DelayPatch[]>([{id:"c2-inkHue",wave:2,target:"inkHue",amount:100}]);
  const visualRef=useRef<{ink:string;background:string;blend:BlendMode}>({ink:"#0533ff",background:"#000000",blend:"source-over"}),linkedRef=useRef(true);
  const motionRef=useRef<Motion>("scale"),patternRef=useRef<Pattern>("radial"),textRef=useRef("play"),fontRef=useRef("Arial, Helvetica, sans-serif"),alignRef=useRef<TextAlign>("center"),vAlignRef=useRef<VerticalAlign>("middle"),deformRef=useRef<DeformMode>("pinch"),playingRef=useRef(true),gridRef=useRef(false);
@@ -186,7 +188,9 @@ export default function GridDelayMachine(){
 
  async function upload(f?:File){if(!f||!f.type.startsWith("image/"))return;const url=URL.createObjectURL(f);const img=new Image();img.onload=()=>{dirtyRef.current=true;image.current=img;setHasImage(true);URL.revokeObjectURL(url)};img.onerror=()=>URL.revokeObjectURL(url);img.src=url}
  useEffect(()=>{
-  const output=canvas.current;if(!output)return;
+  const displayCanvas=canvas.current;
+  if(!displayCanvas)return;
+  const output=displayCanvas;
   const source=document.createElement("canvas"),sc=source.getContext("2d",{alpha:true});
   const textLayer=document.createElement("canvas"),tc=textLayer.getContext("2d");
   if(!sc||!tc)return;
@@ -206,6 +210,7 @@ export default function GridDelayMachine(){
    qualityChanged=false;
    w=width;h=height;dpr=quality;
    output.width=Math.round(w*dpr);output.height=Math.round(h*dpr);
+   scan.resize(output.width,output.height);
    gpu?.dispose();
    try{
     gpu=createDelayGPU(output,output.width,output.height,qualityRef.current);
@@ -378,7 +383,8 @@ export default function GridDelayMachine(){
    const ax=isImage?.5:(alignRef.current==="left"?.06:alignRef.current==="right"?.94:.5);
    const ay=isImage?.5:(vAlignRef.current==="top"?.08:vAlignRef.current==="bottom"?.92:.5);
    sc!.save();
-   sc!.translate(w*ax+w*p.positionX/100+dx,h*ay+h*p.positionY/100+dy);
+   const offset=scan.getOffset();
+   sc!.translate(w*ax+w*(p.positionX/100+offset.x)+dx,h*ay+h*(p.positionY/100+offset.y)+dy);
    sc!.rotate(angle);sc!.scale(p.scale/100*zoom,p.scale/100*zoom);
    if(image.current){
     const im=image.current,ratio=Math.min(w*.76/im.width,h*.76/im.height);
@@ -388,7 +394,6 @@ export default function GridDelayMachine(){
     sc!.drawImage(textLayer,textOriginX,textOriginY,textLogicalW,textLogicalH);
    }
    sc!.restore();
-   gpu?.pushLive(source);
   }
   function draw(now:number){
    const actualDelta=last?(now-last)/1000:0;
@@ -404,6 +409,12 @@ export default function GridDelayMachine(){
     clock+=delta*speed;beatClock+=delta*speed*bpmRef.current/60;accumulator+=delta*speed;
    }
    const p=modulated(clock);
+   if(scan.getInput()==="source"){
+    makeSource(clock,p);
+    scan.draw(now,source,rotateHue(visualRef.current.background,p.bgHue));
+    raf=requestAnimationFrame(draw);
+    return;
+   }
    const interval=gpu.interval;
    // Always redraw the current source for smooth motion; only archive snapshots
    // at the cadence permitted by the bounded history texture array.
@@ -411,6 +422,7 @@ export default function GridDelayMachine(){
    if(playingRef.current||needsFirstFrame||dirtyRef.current){
     const sourceStart=monitor?performance.now():0;
     makeSource(clock,p);
+    gpu.pushLive(source);
     if(monitor)sourceMs+=performance.now()-sourceStart;
     if(capture){
      const captureStart=monitor?performance.now():0;
@@ -442,6 +454,8 @@ export default function GridDelayMachine(){
     feedbackRotation:feedbackRef.current.rotation,feedbackWarp:feedbackRef.current.warp/100,
     feedbackBlend:(blendModes.indexOf(feedbackRef.current.blend)+Math.round(p.feedbackBlendOffset)+blendModes.length*8)%blendModes.length
    });
+   // Capture the composited grid before WebGL presents and discards its buffer.
+   if(scan.getInput()==="output")scan.draw(now,output,rotateHue(visualRef.current.background,p.bgHue));
    if(monitor){
     submitMs+=performance.now()-renderStart;
     if(now-measureSince>=5000&&measureSince>0){
@@ -471,7 +485,7 @@ export default function GridDelayMachine(){
  const control=(k:Param)=><Control key={k} name={k} value={params[k]} onChange={v=>change(k,v)}/>;
  return <main className="gd-machine" style={{"--gd-paper":"#edeae3"} as CSSProperties}>
   <header className="gd-top"><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button type="button" onClick={exportPreset}>Export preset</button><button type="button" onClick={()=>presetFile.current?.click()}>Import preset</button><input ref={presetFile} type="file" hidden accept=".json,application/json" aria-label="Import MEM‑FLD preset JSON" onChange={e=>{const selected=e.target.files?.[0];e.target.value="";void importPreset(selected)}}/>{presetMessage&&<span className={presetMessage.error?"gd-preset-error":"gd-preset-success"} role={presetMessage.error?"alert":"status"}>{presetMessage.text}</span>}<button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>
-  <div className={"gd-workspace"+(open?"":" gd-no-panel")}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output"/>{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span>{params.columns} × {params.rows} / {pattern.toUpperCase()}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button></div></div></div>
+  <div className={"gd-workspace"+(open?"":" gd-no-panel")}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
   <aside className={"gd-patch-rack"+(patchOpen?"":" is-collapsed")} aria-label="Patch bay" aria-expanded={patchOpen}>
    <div className="gd-patch-rack-head"><strong>PATCH / MODULATION</strong><button type="button" onClick={()=>setPatchOpen(v=>!v)} aria-label={patchOpen?"Collapse patch rack":"Expand patch rack"} aria-expanded={patchOpen}>{patchOpen?"−":"+"}</button></div>
    {patchOpen&&<div className="gd-patch-rack-scroll"><div className="gd-block gd-module gd-bpm-module"><h2><span>TRANSPORT / MASTER CLOCK</span><span className="gd-module-led">●</span></h2><div className="gd-controls gd-one-knob"><GridDelayKnob name="Tempo" value={bpm} min={40} max={240} step={1} unit="BPM" onChange={changeBpm}/></div></div><GridDelayPatchBay waves={osc} patches={patches} gains={patchGains} bpm={bpm} onWaves={changeWaves} onPatches={changePatches} onGain={changePatchGain}/></div>}
