@@ -195,19 +195,26 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
   return seed/4294967296;
  }
- for(let i=0;i<Math.round(scratches*.36);i++){
+ const scratchCount=Math.round(scratches*.18);
+ const fullLengthChance=Math.max(0,(scratches-30)/70)*.22;
+ const fullLength=surfaceNoise(13,17,run.seed)+.5<fullLengthChance;
+ for(let i=0;i<scratchCount;i++){
   const x=random()*width,y=random()*height;
   context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
   context.lineWidth=(.4+random()*1.5)*unit;
   context.beginPath();
-  context.moveTo(x,y);
   const drift=(random()-.5)*3*unit;
-  const length=(random()*.55+.03)*(horizontal?width:height);
-  context.lineTo(x+(horizontal?length:drift),y+(horizontal?drift:length));
+  const sweepLength=horizontal?width:height;
+  const traverse=i===0&&fullLength;
+  const length=traverse?sweepLength:(random()*.55+.03)*sweepLength;
+  const startX=traverse&&horizontal?0:x;
+  const startY=traverse&&!horizontal?0:y;
+  context.moveTo(startX,startY);
+  context.lineTo(startX+(horizontal?length:drift),startY+(horizontal?drift:length));
   context.stroke();
  }
  if(run.model==="2000s"||run.model==="Film"||run.model==="Office"||run.model==="’80s"){
-  const dustCount=Math.round(Math.max(0,scratches-70)*.6);
+  const dustCount=Math.round(Math.max(0,scratches-28)*.25);
   for(let i=0;i<dustCount;i++){
    const x=random()*width,y=random()*height;
    context.fillStyle=i%4?"rgba(255,255,255,.32)":"rgba(0,0,0,.26)";
