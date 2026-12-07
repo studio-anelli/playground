@@ -1,94 +1,11 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "./grid-delay.css";
+import {usePlaygroundScan} from "./playground-scan";
 import GridDelayKnob from "./grid-delay-knob";
 import GridDelayPatchBay, {type DelayWave,type DelayPatch,type DelayTarget,type DelayInputGains,knownTargets,beatDivisions,divisionBeats,syncSeconds,type BeatDivision} from "./grid-delay-patch-bay";
 import {createDelayGPU, type DelayGPU, type DelayQuality} from "./grid-delay-gpu";
 import {parseGridDelayPreset, type GridDelayPreset} from "./grid-delay-preset";
-
-type ScanDirection = "down"|"right";
-const scannerModels = {
- "Clean": {paper:0,scratches:0,age:0,grayscale:false,contrast:1},
- "Office": {paper:24,scratches:4,age:5,grayscale:true,contrast:1.32},
- "Home": {paper:48,scratches:12,age:13,grayscale:false,contrast:.94},
- "’80s": {paper:73,scratches:62,age:74,grayscale:true,contrast:1.19},
- "2000s": {paper:32,scratches:16,age:26,grayscale:false,contrast:1.12},
-};
-type ScannerModel = keyof typeof scannerModels;
-type ScanFinish = Omit<(typeof scannerModels)[ScannerModel],"contrast">;
-type ScanRun = {start:number;duration:number;direction:ScanDirection;edge:number;dpi:number;finish:ScanFinish;contrast:number};
-
-function finishScan(canvas:HTMLCanvasElement,run:ScanRun){
- // Keep the stage aspect ratio and use an A4-length edge as the print scale.
- const longEdge=Math.round(297*run.dpi/25.4);
- const scale=longEdge/Math.max(canvas.width,canvas.height);
- const print=document.createElement("canvas");
- print.width=Math.max(1,Math.round(canvas.width*scale));
- print.height=Math.max(1,Math.round(canvas.height*scale));
- const context=print.getContext("2d");
- if(!context)return null;
- const {width,height}=print;
- context.imageSmoothingQuality="high";
- context.drawImage(canvas,0,0,width,height);
- const {paper,scratches,age,grayscale}=run.finish;
- if(paper||age||grayscale||run.contrast!==1){
-  const pixels=context.getImageData(0,0,width,height),data=pixels.data;
-  const warmth=age/100,grain=paper*.48,tints=grayscale?[0,0,0]:[20,7,-24].map(offset=>offset*warmth);
-  for(let y=0;y<height;y++){
-   const ny=(y+.5)/height-.5;
-   const band=Math.sin(y/height*87)*grain*.09;
-   for(let x=0;x<width;x++){
-    const i=(y*width+x)*4;
-    const nx=(x+.5)/width-.5;
-    const luma=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;
-    const noise=(Math.random()-.5)*grain+band;
-    const fade=warmth*(15-(nx*nx+ny*ny)*64);
-    for(let c=0;c<3;c++){
-     const ink=grayscale?luma:data[i+c]+(luma-data[i+c])*warmth*.5;
-     data[i+c]=(ink-128)*run.contrast+128+noise+fade+tints[c];
-    }
-   }
-  }
-  context.putImageData(pixels,0,0);
- }
- const unit=longEdge/1100;
- for(let i=0;i<Math.round(scratches*.36);i++){
-  const x=Math.random()*width,y=Math.random()*height;
-  context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
-  context.lineWidth=(.4+Math.random()*1.5)*unit;
-  context.beginPath();
-  context.moveTo(x,y);
-  context.lineTo(x+(Math.random()-.5)*3*unit,y+(Math.random()*.55+.03)*height);
-  context.stroke();
- }
- return print;
-}
-
-async function pngWithDpi(blob:Blob,dpi:number){
- const png=new Uint8Array(await blob.arrayBuffer());
- const density=new Uint8Array(21),view=new DataView(density.buffer);
- view.setUint32(0,9);
- density.set([112,72,89,115],4); // pHYs
- const pixelsPerMeter=Math.round(dpi/.0254);
- view.setUint32(8,pixelsPerMeter);
- view.setUint32(12,pixelsPerMeter);
- density[16]=1;
- let crc=0xffffffff;
- for(const byte of density.subarray(4,17)){
-  crc^=byte;
-  for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
- }
- view.setUint32(17,crc^0xffffffff);
- const chunks:BlobPart[]=[png.subarray(0,8)];
- const original=new DataView(png.buffer);
- for(let offset=8;offset+12<=png.length;){
-  const end=offset+12+original.getUint32(offset);
-  if(original.getUint32(offset+4)!==0x70485973)chunks.push(png.subarray(offset,end));
-  if(original.getUint32(offset+4)===0x49484452)chunks.push(density);
-  offset=end;
- }
- return new Blob(chunks,{type:"image/png"});
-}
 
 type Motion = "horizontal"|"vertical"|"orbit"|"rotation"|"scale";
 type Pattern = "wave"|"cascade"|"radial"|"random";
@@ -117,50 +34,7 @@ function Control({name,value,onChange}:{name:Param;value:number;onChange:(n:numb
 function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T[];selected:T;onSelect:(v:T)=>void}){return <div className="gd-pills">{values.map(v=><button type="button" key={v} className={selected===v?"selected":""} onClick={()=>onSelect(v)}>{v}</button>)}</div>}
 export default function GridDelayMachine(){
  const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),presetFile=useRef<HTMLInputElement>(null),image=useRef<HTMLImageElement|null>(null);
- const scanCanvas=useRef<HTMLCanvasElement>(null),scanHead=useRef<HTMLDivElement>(null);
- const bypassDelayRef=useRef(true);
- const [bypassDelay,setBypassDelay]=useState(true);
- const scanModeRef=useRef(false),scanRun=useRef<ScanRun|null>(null);
- const scanOffset=useRef({x:0,y:0}),scanDrag=useRef<{id:number;x:number;y:number}|null>(null);
- const [scanMode,setScanMode]=useState(false),[scanDirection,setScanDirection]=useState<ScanDirection>("down");
- const [scanTime,setScanTime]=useState(4),[scanStatus,setScanStatus]=useState<"ready"|"scanning"|"complete">("ready");
- const [scanDpi,setScanDpi]=useState(150);
- const [scanModel,setScanModel]=useState<ScannerModel>("Clean");
- const [scanFinish,setScanFinish]=useState<ScanFinish>(scannerModels.Clean);
- const [scanMessage,setScanMessage]=useState("");
- const finishedScan=useRef<HTMLCanvasElement|null>(null);
- function toggleScan(){
-  const enabled=!scanModeRef.current;
-  scanModeRef.current=enabled;
-  scanRun.current=null;
-  scanOffset.current={x:0,y:0};
-  finishedScan.current=null;
-  setScanMessage("");
-  dirtyRef.current=true;
-  setScanStatus("ready");
-  setScanMode(enabled);
- }
- function startScan(){
-  finishedScan.current=null;
-  setScanMessage("");
-  scanRun.current={start:performance.now(),duration:scanTime*1000,direction:scanDirection,edge:0,
-   dpi:scanDpi,finish:scanFinish,contrast:scannerModels[scanModel].contrast};
-  setScanStatus("scanning");
- }
- function saveScan(){
-  const print=finishedScan.current,run=scanRun.current;
-  if(!print||!run)return;
-  print.toBlob(async blob=>{
-   try{
-    if(!blob)throw new Error("PNG encoding failed");
-    const png=await pngWithDpi(blob,run.dpi);
-    const url=URL.createObjectURL(png);
-    const link=document.createElement("a");
-    link.href=url;link.download=`memory-field-scan-${run.dpi}dpi.png`;link.click();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-   }catch{setScanMessage("Could not save PNG.");}
-  },"image/png");
- }
+ const scan=usePlaygroundScan(()=>{dirtyRef.current=true});
  const settingsRef=useRef(defaults),oscRef=useRef<DelayWave[]>([{shape:"sine",rate:.01,depth:75,phase:0,enabled:true},{shape:"triangle",rate:.13,depth:65,phase:0,enabled:true},{shape:"sine",rate:1.08,depth:62,phase:0,enabled:true}]),patchRef=useRef<DelayPatch[]>([{id:"c2-inkHue",wave:2,target:"inkHue",amount:100}]);
  const visualRef=useRef<{ink:string;background:string;blend:BlendMode}>({ink:"#0533ff",background:"#000000",blend:"source-over"}),linkedRef=useRef(true);
  const motionRef=useRef<Motion>("scale"),patternRef=useRef<Pattern>("radial"),textRef=useRef("play"),fontRef=useRef("Arial, Helvetica, sans-serif"),alignRef=useRef<TextAlign>("center"),vAlignRef=useRef<VerticalAlign>("middle"),deformRef=useRef<DeformMode>("pinch"),playingRef=useRef(true),gridRef=useRef(false);
@@ -314,9 +188,8 @@ export default function GridDelayMachine(){
 
  async function upload(f?:File){if(!f||!f.type.startsWith("image/"))return;const url=URL.createObjectURL(f);const img=new Image();img.onload=()=>{dirtyRef.current=true;image.current=img;setHasImage(true);URL.revokeObjectURL(url)};img.onerror=()=>URL.revokeObjectURL(url);img.src=url}
  useEffect(()=>{
-  const displayCanvas=canvas.current,scanOutput=scanCanvas.current,head=scanHead.current;
-  const scanContext=scanOutput?.getContext("2d",{alpha:false});
-  if(!displayCanvas||!scanOutput||!scanContext||!head)return;
+  const displayCanvas=canvas.current;
+  if(!displayCanvas)return;
   const output=displayCanvas;
   const source=document.createElement("canvas"),sc=source.getContext("2d",{alpha:true});
   const textLayer=document.createElement("canvas"),tc=textLayer.getContext("2d");
@@ -337,11 +210,7 @@ export default function GridDelayMachine(){
    qualityChanged=false;
    w=width;h=height;dpr=quality;
    output.width=Math.round(w*dpr);output.height=Math.round(h*dpr);
-   scanOutput!.width=output.width;scanOutput!.height=output.height;
-   if(scanRun.current){
-    scanRun.current=null;
-    setScanStatus("ready");
-   }
+   scan.resize(output.width,output.height);
    gpu?.dispose();
    try{
     gpu=createDelayGPU(output,output.width,output.height,qualityRef.current);
@@ -514,7 +383,7 @@ export default function GridDelayMachine(){
    const ax=isImage?.5:(alignRef.current==="left"?.06:alignRef.current==="right"?.94:.5);
    const ay=isImage?.5:(vAlignRef.current==="top"?.08:vAlignRef.current==="bottom"?.92:.5);
    sc!.save();
-   const offset=scanModeRef.current?scanOffset.current:{x:0,y:0};
+   const offset=scan.getOffset();
    sc!.translate(w*ax+w*(p.positionX/100+offset.x)+dx,h*ay+h*(p.positionY/100+offset.y)+dy);
    sc!.rotate(angle);sc!.scale(p.scale/100*zoom,p.scale/100*zoom);
    if(image.current){
@@ -525,46 +394,6 @@ export default function GridDelayMachine(){
     sc!.drawImage(textLayer,textOriginX,textOriginY,textLogicalW,textLogicalH);
    }
    sc!.restore();
-  }
-  function drawScan(now:number,p:ReturnType<typeof modulated>,input:HTMLCanvasElement){
-   const run=scanRun.current;
-   const width=scanOutput!.width,height=scanOutput!.height;
-   const horizontal=run?.direction==="right";
-   const length=horizontal?width:height;
-   if(run?.edge===length)return;
-   const edge=run?Math.floor(length*clamp((now-run.start)/run.duration,0,1)):0;
-   const previous=run?.edge??0;
-   const background=rotateHue(visualRef.current.background,p.bgHue);
-   function drawStrip(from:number,to:number,opacity:number){
-    const size=to-from;
-    if(size<=0)return;
-    const x=horizontal?from:0,y=horizontal?0:from;
-    const sw=horizontal?size:width,sh=horizontal?height:size;
-    scanContext!.fillStyle=background;
-    scanContext!.fillRect(x,y,sw,sh);
-    scanContext!.globalAlpha=opacity;
-    scanContext!.drawImage(input,x*input.width/width,y*input.height/height,
-     sw*input.width/width,sh*input.height/height,x,y,sw,sh);
-    scanContext!.globalAlpha=1;
-   }
-   drawStrip(previous,edge,1);
-   drawStrip(edge,length,run ? .45 : 1);
-   head!.hidden=!run||edge===length;
-   if(run){
-    run.edge=edge;
-    head!.classList.toggle("gd-scan-head-vertical",horizontal);
-    head!.style.transform=horizontal?`translateX(${edge/width*w}px)`:`translateY(${edge/height*h}px)`;
-    if(edge===length){
-     try{
-      const print=finishScan(scanOutput!,run);
-      if(!print)throw new Error("Scan processing failed");
-      finishedScan.current=print;
-      scanContext!.drawImage(print,0,0,width,height);
-      setScanMessage(`${print.width} × ${print.height} px · ${run.dpi} DPI`);
-     }catch{setScanMessage("Could not prepare this scan for export.");}
-     setScanStatus("complete");
-    }
-   }
   }
   function draw(now:number){
    const actualDelta=last?(now-last)/1000:0;
@@ -580,9 +409,9 @@ export default function GridDelayMachine(){
     clock+=delta*speed;beatClock+=delta*speed*bpmRef.current/60;accumulator+=delta*speed;
    }
    const p=modulated(clock);
-   if(scanModeRef.current&&bypassDelayRef.current){
+   if(scan.getInput()==="source"){
     makeSource(clock,p);
-    drawScan(now,p,source);
+    scan.draw(now,source,rotateHue(visualRef.current.background,p.bgHue));
     raf=requestAnimationFrame(draw);
     return;
    }
@@ -626,7 +455,7 @@ export default function GridDelayMachine(){
     feedbackBlend:(blendModes.indexOf(feedbackRef.current.blend)+Math.round(p.feedbackBlendOffset)+blendModes.length*8)%blendModes.length
    });
    // Capture the composited grid before WebGL presents and discards its buffer.
-   if(scanModeRef.current)drawScan(now,p,output);
+   if(scan.getInput()==="output")scan.draw(now,output,rotateHue(visualRef.current.background,p.bgHue));
    if(monitor){
     submitMs+=performance.now()-renderStart;
     if(now-measureSince>=5000&&measureSince>0){
@@ -656,72 +485,12 @@ export default function GridDelayMachine(){
  const control=(k:Param)=><Control key={k} name={k} value={params[k]} onChange={v=>change(k,v)}/>;
  return <main className="gd-machine" style={{"--gd-paper":"#edeae3"} as CSSProperties}>
   <header className="gd-top"><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button type="button" onClick={exportPreset}>Export preset</button><button type="button" onClick={()=>presetFile.current?.click()}>Import preset</button><input ref={presetFile} type="file" hidden accept=".json,application/json" aria-label="Import MEM‑FLD preset JSON" onChange={e=>{const selected=e.target.files?.[0];e.target.value="";void importPreset(selected)}}/>{presetMessage&&<span className={presetMessage.error?"gd-preset-error":"gd-preset-success"} role={presetMessage.error?"alert":"status"}>{presetMessage.text}</span>}<button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>
-  <div className={"gd-workspace"+(open?"":" gd-no-panel")}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scanMode}/><canvas
-   ref={scanCanvas} className={"gd-scan-canvas"+(scanMode?" is-active":"")} tabIndex={scanMode?0:-1}
-   aria-label="Scan canvas. Drag or use the arrow keys to move the source."
-   onPointerDown={event=>{
-    if(event.button!==0||scanDrag.current)return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    scanDrag.current={id:event.pointerId,x:event.clientX,y:event.clientY};
-   }}
-   onPointerMove={event=>{
-    const drag=scanDrag.current;
-    if(drag?.id!==event.pointerId)return;
-    const bounds=event.currentTarget.getBoundingClientRect();
-    scanOffset.current.x+=(event.clientX-drag.x)/bounds.width;
-    scanOffset.current.y+=(event.clientY-drag.y)/bounds.height;
-    drag.x=event.clientX;drag.y=event.clientY;
-   }}
-   onLostPointerCapture={()=>{scanDrag.current=null}}
-   onKeyDown={event=>{
-    const offset=scanOffset.current, step=event.shiftKey ? .05 : .01;
-    switch(event.key){
-     case "ArrowLeft":offset.x-=step;break;
-     case "ArrowRight":offset.x+=step;break;
-     case "ArrowUp":offset.y-=step;break;
-     case "ArrowDown":offset.y+=step;break;
-     default:return;
-    }
-    event.preventDefault();
-   }}/><div ref={scanHead} className="gd-scan-head" hidden={!scanMode||scanStatus!=="scanning"}/>{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scanMode?"status":undefined}>{scanMode?(scanStatus==="complete"?(scanMessage||"Scan complete"):scanStatus==="scanning"?"Scanning · move the source":"Ready to scan"):`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scanMode?"active":""} aria-pressed={scanMode} onClick={toggleScan}>Scan mode</button>{scanMode?<><button type="button" onClick={startScan}>{scanStatus==="scanning"?"Restart scan":"Start scan"}</button>{scanStatus==="complete"&&finishedScan.current&&<button type="button" onClick={saveScan}>Save PNG</button>}</>:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
+  <div className={"gd-workspace"+(open?"":" gd-no-panel")}><div ref={stage} className="gd-stage"><canvas ref={canvas} aria-label="Animated temporal grid sampling output" aria-hidden={scan.active}/>{scan.layer}{scan.panel}{renderError&&<div role="alert" className="gd-stage-error"><strong>WebGL2 renderer unavailable</strong><span>{renderError}</span></div>}<div className="gd-stage-caption">SOURCE / {hasImage?"IMAGE":"TYPE"} &nbsp; · &nbsp; MOTION / {motion.toUpperCase()}</div><div className="gd-stage-bottom"><span role={scan.active?"status":undefined}>{scan.active?scan.status:`${params.columns} × ${params.rows} / ${pattern.toUpperCase()}`}</span><div><button onClick={()=>{playingRef.current=!playingRef.current;setPlaying(playingRef.current)}}>{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" className={scan.active?"active":""} aria-pressed={scan.active} onClick={scan.toggle}>Scan mode</button>{scan.active?scan.actions:<button className={showGrid?"active":""} onClick={()=>{gridRef.current=!gridRef.current;setShowGrid(gridRef.current)}}>Grid</button>}</div></div></div>
   <aside className={"gd-patch-rack"+(patchOpen?"":" is-collapsed")} aria-label="Patch bay" aria-expanded={patchOpen}>
    <div className="gd-patch-rack-head"><strong>PATCH / MODULATION</strong><button type="button" onClick={()=>setPatchOpen(v=>!v)} aria-label={patchOpen?"Collapse patch rack":"Expand patch rack"} aria-expanded={patchOpen}>{patchOpen?"−":"+"}</button></div>
    {patchOpen&&<div className="gd-patch-rack-scroll"><div className="gd-block gd-module gd-bpm-module"><h2><span>TRANSPORT / MASTER CLOCK</span><span className="gd-module-led">●</span></h2><div className="gd-controls gd-one-knob"><GridDelayKnob name="Tempo" value={bpm} min={40} max={240} step={1} unit="BPM" onChange={changeBpm}/></div></div><GridDelayPatchBay waves={osc} patches={patches} gains={patchGains} bpm={bpm} onWaves={changeWaves} onPatches={changePatches} onGain={changePatchGain}/></div>}
   </aside>
   {open&&<aside id="gd-controls-panel" className="gd-panel" aria-label="MEM‑FLD controls"><nav className="gd-tabs">{(["source","grid","fx"] as const).map(t=><button className={tab===t?"active":""} key={t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
-   {scanMode&&<div className="gd-block gd-module"><h2>Scan</h2>
-    <label className="gd-grid-link"><input type="checkbox" checked={bypassDelay} disabled={scanStatus==="scanning"} onChange={event=>{
-     bypassDelayRef.current=event.target.checked;
-     setBypassDelay(event.target.checked);
-     scanRun.current=null;
-     dirtyRef.current=true;
-     setScanStatus("ready");
-    }}/> Bypass delay</label>
-    <p>{bypassDelay?"Scan the live text or image.":"Scan the delayed grid with its current effects."}</p>
-    <label className="gd-control">Direction<select value={scanDirection} onChange={event=>setScanDirection(event.target.value as ScanDirection)}>
-     <option value="down">Top to bottom</option><option value="right">Left to right</option>
-    </select></label>
-    <div className="gd-controls gd-one-knob"><GridDelayKnob name="Sweep time" value={scanTime} min={1} max={10} step={.5} unit="s" onChange={setScanTime}/></div>
-    <label className="gd-control">DPI<select value={scanDpi} onChange={event=>setScanDpi(Number(event.target.value))}>
-     {[72,96,150,200,300].map(dpi=><option key={dpi} value={dpi}>{dpi} DPI</option>)}
-    </select></label>
-    <label className="gd-control">Scanner model<select value={scanModel} onChange={event=>{
-     const model=event.target.value as ScannerModel;
-     setScanModel(model);
-     setScanFinish(scannerModels[model]);
-    }}>
-     {Object.keys(scannerModels).map(model=><option key={model}>{model}</option>)}
-    </select></label>
-    <label className="gd-grid-link"><input type="checkbox" checked={scanFinish.grayscale}
-     onChange={event=>setScanFinish(finish=>({...finish,grayscale:event.target.checked}))}/> Greyscale</label>
-    <div className="gd-controls">
-     {(["paper","scratches","age"] as const).map(key=><GridDelayKnob key={key} name={key[0].toUpperCase()+key.slice(1)}
-      value={scanFinish[key]} min={0} max={100} step={1} unit="%"
-      onChange={value=>setScanFinish(finish=>({...finish,[key]:value}))}/>)}
-    </div>
-    <p>Finish settings apply to the next scan. PNG size uses a 297 mm long edge and keeps the canvas proportions.</p>
-    <p>Drag the source during a scan, or let its motion run. With the canvas focused, use the arrow keys to move it.</p>
-   </div>}
    {tab==="source"&&<div className="gd-panel-grid"><div className="gd-block gd-module"><h2><span>01 / SOURCE</span><span className="gd-module-led">●</span></h2><textarea value={sourceText} onChange={e=>{changeText(e.target.value);image.current=null;setHasImage(false)}} rows={2} aria-label="Source text"/><div className="gd-inline"><button onClick={()=>file.current?.click()}>↑ Upload image</button>{hasImage&&<button onClick={()=>{image.current=null;setHasImage(false)}}>Use text</button>}<input ref={file} type="file" hidden accept="image/*" onChange={e=>upload(e.target.files?.[0])}/></div><h2>Typography</h2><select value={font} onChange={e=>changeFont(e.target.value)}><option value="Arial, Helvetica, sans-serif">Arial / System Sans</option><option value="Georgia, serif">Georgia / Serif</option><option value="'Times New Roman', serif">Times New Roman</option><option value="'Courier New', monospace">Courier Mono</option><option value="'GT Era Text', Arial, sans-serif">GT Era Text</option><option value="'GT Alpina Typewriter', monospace">GT Alpina Typewriter</option></select><div className="gd-control-group"><span>Horizontal alignment</span><Buttons values={["left","center","right"] as const} selected={alignText} onSelect={changeAlignment}/><span>Vertical alignment</span><Buttons values={["top","middle","bottom"] as const} selected={alignVertical} onSelect={changeVertical}/></div><div className="gd-controls">{(["fontSize","weight","tracking","lineHeight"] as Param[]).map(control)}</div><div className="gd-color-controls"><label>Font color <input type="color" value={ink} onChange={e=>updateColor("ink",e.target.value)}/></label><label>Background color <input type="color" value={backgroundColor} onChange={e=>updateColor("background",e.target.value)}/></label><label className="gd-grid-link"><input type="checkbox" checked={backgroundInside} onChange={e=>changeBackgroundInside(e.target.checked)}/> Background inside grid cells</label><label>Blend mode <select value={blend} onChange={e=>updateBlend(e.target.value as BlendMode)}>{blendModes.map(m=><option value={m} key={m}>{m}</option>)}</select></label></div></div><div className="gd-block gd-module"><h2><span>02 / MOTION</span><span className="gd-module-led">●</span></h2><Buttons values={["horizontal","vertical","orbit","rotation","scale"] as const} selected={motion} onSelect={changeMotion}/><div className="gd-controls">{(["scale","speed","amplitude","positionX","positionY","rotation"] as Param[]).map(control)}</div></div></div>}
    {tab==="grid"&&<div className="gd-panel-grid"><div className="gd-block gd-module"><h2><span>03 / SAMPLER</span><span className="gd-module-led">●</span></h2><div className="gd-grid-link"><label><input type="checkbox" checked={linked} onChange={e=>updateLinked(e.target.checked)}/> <span>Link columns &amp; rows</span></label></div><div className="gd-controls">{(["columns","rows","spacing"] as Param[]).map(control)}</div><p>Each tile keeps a stable historical time slice. Spacing reduces tile size without changing temporal sampling.</p></div><div className="gd-block gd-module"><h2><span>04 / TIME DELAY</span><span className="gd-module-led">●</span></h2><div className="gd-controls gd-one-knob"><GridDelayKnob name="Tempo" value={bpm} min={40} max={240} step={1} unit="BPM" onChange={changeBpm}/></div><label className="gd-grid-link"><input type="checkbox" checked={delaySync} onChange={e=>changeDelaySync(e.target.checked)}/> Sync delay to BPM</label>{delaySync&&<label className="gd-control"><span>Beat division <output>{Math.min(5,syncSeconds(bpm,delayDivision)).toFixed(2)} s{syncSeconds(bpm,delayDivision)>5?" (history limit)":""}</output></span><select value={delayDivision} onChange={e=>changeDelayDivision(e.target.value as BeatDivision)}>{beatDivisions.map(d=><option key={d} value={d}>{d}</option>)}</select></label>}<div className="gd-control-group"><span>Image domain</span><Buttons values={["digital","domain-warp"] as const} selected={delayType} onSelect={changeDelayType}/></div>
 {delayType==="domain-warp"&&<><div className="gd-controls"><GridDelayKnob name="Warp strength" value={echoMix} min={0} max={100} step={1} unit="%" onChange={changeEchoMix}/><GridDelayKnob name="Warp scale" value={tapeWear} min={0} max={100} step={1} unit="%" onChange={changeTapeWear}/><GridDelayKnob name="Warp speed" value={warpSpeed} min={0} max={4} step={.05} unit="×" onChange={changeWarpSpeed}/></div><label className="gd-control"><span>Warp blend</span><select value={waveBlend} onChange={e=>changeWaveBlend(e.target.value as WaveBlend)}><option value="replace">Replace</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="difference">Difference</option></select></label></>}

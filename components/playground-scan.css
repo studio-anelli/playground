@@ -1,0 +1,20 @@
+
+.playground-scan-canvas{display:none;position:absolute;inset:0;touch-action:none;cursor:grab}
+.playground-scan-canvas.is-active{display:block}
+.playground-scan-canvas:active{cursor:grabbing}
+.playground-scan-head{position:absolute;top:0;left:0;width:100%;height:2px;background:#d9ff53;pointer-events:none}
+.playground-scan-head-vertical{width:2px;height:100%}
+
+.playground-scan-panel{position:absolute;z-index:5;width:min(290px,calc(100% - 16px));max-height:calc(100% - 58px);display:flex;flex-direction:column;background:#20251f;color:#edeae3;border:1px solid #697166;box-shadow:0 6px 24px #0006;font:13px system-ui}
+.playground-scan-panel header{display:flex;align-items:center;border-bottom:1px solid #697166}
+.playground-scan-panel header button{border:0;background:transparent;color:inherit;padding:8px 12px}
+.playground-scan-panel .playground-scan-handle{flex:1;text-align:left;touch-action:none;cursor:grab}
+.playground-scan-panel .playground-scan-handle:active{cursor:grabbing}
+.playground-scan-controls{display:grid;gap:12px;padding:12px;overflow:auto;min-height:0}
+.playground-scan-controls p{margin:0;color:#c4c9bf;font-size:12px}
+.playground-scan-controls select{background:#121611;color:inherit;border:1px solid #697166;padding:5px}
+.playground-scan-canvas[hidden]{display:none}
+.playground-scan-control{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center}
+.playground-scan-control input,.playground-scan-control select{grid-column:1/-1;width:100%;margin:0;accent-color:#d9ff53}
+.playground-scan-control output{font-variant-numeric:tabular-nums}
+.playground-scan-check{display:flex;align-items:center;gap:8px}

@@ -1,0 +1,352 @@
+"use client";
+import {useRef,useState,type ReactNode} from "react";
+import "./playground-scan.css";
+
+const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
+type ScanDirection = "down"|"right";
+const scannerModels = {
+ "Clean": {paper:0,scratches:0,age:0,grayscale:false,contrast:1},
+ "Office": {paper:24,scratches:4,age:5,grayscale:true,contrast:1.32},
+ "Home": {paper:48,scratches:12,age:13,grayscale:false,contrast:.94},
+ "’80s": {paper:73,scratches:62,age:74,grayscale:true,contrast:1.19},
+ "2000s": {paper:32,scratches:16,age:26,grayscale:false,contrast:1.12},
+};
+type ScannerModel = keyof typeof scannerModels;
+type ScanFinish = Omit<(typeof scannerModels)[ScannerModel],"contrast">;
+type ScanRun = {start:number;duration:number;direction:ScanDirection;edge:number;dpi:number;finish:ScanFinish;contrast:number;seed:number};
+
+function scanSize(canvas:HTMLCanvasElement,dpi:number){
+ const longEdge=Math.round(297*dpi/25.4);
+ const scale=longEdge/Math.max(canvas.width,canvas.height);
+ return {width:Math.max(1,Math.round(canvas.width*scale)),height:Math.max(1,Math.round(canvas.height*scale))};
+}
+
+// Draw in bounded strips so 600 DPI export does not depend on the browser's
+// maximum canvas area. Use the same scratch positions in the preview and PNG.
+function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRenderingContext2D,
+ width:number,height:number,top:number,rows:number){
+ context.imageSmoothingQuality="high";
+ context.drawImage(canvas,0,-top,width,height);
+ const {paper,scratches,age,grayscale}=run.finish;
+ if(paper||age||grayscale||run.contrast!==1){
+  const pixels=context.getImageData(0,0,width,rows),data=pixels.data;
+  const warmth=age/100,grain=paper*.48,tints=grayscale?[0,0,0]:[20,7,-24].map(offset=>offset*warmth);
+  for(let y=0;y<rows;y++){
+   const ny=(top+y+.5)/height-.5;
+   const band=Math.sin((top+y)/height*87)*grain*.09;
+   for(let x=0;x<width;x++){
+    const i=(y*width+x)*4;
+    const nx=(x+.5)/width-.5;
+    const luma=data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722;
+    const noise=(Math.random()-.5)*grain+band;
+    const fade=warmth*(15-(nx*nx+ny*ny)*64);
+    for(let c=0;c<3;c++){
+     const ink=grayscale?luma:data[i+c]+(luma-data[i+c])*warmth*.5;
+     data[i+c]=(ink-128)*run.contrast+128+noise+fade+tints[c];
+    }
+   }
+  }
+  context.putImageData(pixels,0,0);
+ }
+ const unit=Math.max(width,height)/1100;
+ let seed=run.seed;
+ function random(){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+ }
+ for(let i=0;i<Math.round(scratches*.36);i++){
+  const x=random()*width,y=random()*height-top;
+  context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
+  context.lineWidth=(.4+random()*1.5)*unit;
+  context.beginPath();
+  context.moveTo(x,y);
+  context.lineTo(x+(random()-.5)*3*unit,y+(random()*.55+.03)*height);
+  context.stroke();
+ }
+}
+
+const crcTable=Uint32Array.from({length:256},(_,value)=>{
+ let crc=value;
+ for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+ return crc;
+});
+function pngChunk(type:string,data:Uint8Array){
+ const chunk=new Uint8Array(data.length+12),view=new DataView(chunk.buffer);
+ view.setUint32(0,data.length);
+ for(let i=0;i<4;i++)chunk[4+i]=type.charCodeAt(i);
+ chunk.set(data,8);
+ let crc=0xffffffff;
+ for(let i=4;i<chunk.length-4;i++)crc=(crc>>>8)^crcTable[(crc^chunk[i])&255];
+ view.setUint32(chunk.length-4,crc^0xffffffff);
+ return chunk;
+}
+async function encodeScan(canvas:HTMLCanvasElement,run:ScanRun){
+ const {width,height}=scanSize(canvas,run.dpi);
+ const strip=document.createElement("canvas");
+ strip.width=width;
+ strip.height=Math.min(64,height);
+ const context=strip.getContext("2d",{alpha:false,willReadFrequently:true});
+ if(!context)throw new Error("Cannot allocate scan strip");
+ let top=0;
+ const compressed=new ReadableStream<Uint8Array>({
+  pull(controller){
+   const rows=Math.min(strip.height,height-top);
+   drawFinish(canvas,run,context,width,height,top,rows);
+   const rgba=context.getImageData(0,0,width,rows).data;
+   const rowSize=width*3+1;
+   const rgb=new Uint8Array(rows*rowSize);
+   for(let y=0;y<rows;y++){
+    let from=y*width*4,to=y*rowSize+1;
+    for(let x=0;x<width;x++){
+     rgb[to++]=rgba[from++];rgb[to++]=rgba[from++];rgb[to++]=rgba[from++];
+    }
+   }
+   controller.enqueue(rgb);
+   top+=rows;
+   if(top===height)controller.close();
+  },
+ }).pipeThrough(new CompressionStream("deflate"));
+ const header=new Uint8Array(13),info=new DataView(header.buffer);
+ info.setUint32(0,width);info.setUint32(4,height);
+ header[8]=8;header[9]=2;
+ const density=new Uint8Array(9),densityView=new DataView(density.buffer);
+ const pixelsPerMeter=Math.round(run.dpi/.0254);
+ densityView.setUint32(0,pixelsPerMeter);densityView.setUint32(4,pixelsPerMeter);density[8]=1;
+ const chunks:BlobPart[]=[Uint8Array.of(137,80,78,71,13,10,26,10),pngChunk("IHDR",header),pngChunk("pHYs",density)];
+ const reader=compressed.getReader();
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   chunks.push(pngChunk("IDAT",value));
+  }
+ }finally{
+  reader.releaseLock();
+  strip.width=0;
+ }
+ chunks.push(pngChunk("IEND",new Uint8Array()));
+ return new Blob(chunks,{type:"image/png"});
+}
+
+function FloatingScanPanel({children,onClose}:{children:ReactNode;onClose:()=>void}){
+ const panel=useRef<HTMLElement>(null);
+ const drag=useRef<{id:number;x:number;y:number}|null>(null);
+ const [position,setPosition]=useState({x:1,y:0});
+ function move(dx:number,dy:number){
+  const element=panel.current,parent=element?.parentElement;
+  if(!element||!parent)return;
+  const travelX=Math.max(1,parent.clientWidth-element.offsetWidth-16);
+  const travelY=Math.max(1,parent.clientHeight-element.offsetHeight-16);
+  setPosition(previous=>({x:clamp(previous.x+dx/travelX,0,1),y:clamp(previous.y+dy/travelY,0,1)}));
+ }
+ return <aside ref={panel} className="playground-scan-panel" aria-label="Scan controls"
+  style={{left:`calc(8px + ${position.x*100}% - ${position.x*16}px)`,top:`calc(8px + ${position.y*100}% - ${position.y*16}px)`,transform:`translate(${-position.x*100}%,${-position.y*100}%)`}}>
+  <header>
+   <button type="button" className="playground-scan-handle" aria-label="Move Scan panel with arrow keys"
+    onPointerDown={event=>{
+     if(event.button!==0||drag.current)return;
+     event.currentTarget.setPointerCapture(event.pointerId);
+     drag.current={id:event.pointerId,x:event.clientX,y:event.clientY};
+    }}
+    onPointerMove={event=>{
+     const pointer=drag.current;
+     if(pointer?.id!==event.pointerId)return;
+     move(event.clientX-pointer.x,event.clientY-pointer.y);
+     pointer.x=event.clientX;pointer.y=event.clientY;
+    }}
+    onLostPointerCapture={()=>{drag.current=null}}
+    onKeyDown={event=>{
+     const step=event.shiftKey?32:8;
+     switch(event.key){
+      case "ArrowLeft":move(-step,0);break;
+      case "ArrowRight":move(step,0);break;
+      case "ArrowUp":move(0,-step);break;
+      case "ArrowDown":move(0,step);break;
+      default:return;
+     }
+     event.preventDefault();
+    }}>⠿ Scan</button>
+   <button type="button" aria-label="Close Scan panel" onClick={onClose}>×</button>
+  </header>
+  <div className="playground-scan-controls">{children}</div>
+ </aside>;
+}
+
+// Hosts supply a frame synchronously, including WebGL frames before presentation.
+export function usePlaygroundScan(onSourceChange:()=>void){
+ const scanCanvas=useRef<HTMLCanvasElement>(null),scanHead=useRef<HTMLDivElement>(null);
+ const bypassDelayRef=useRef(true);
+ const [bypassDelay,setBypassDelay]=useState(true);
+ const scanModeRef=useRef(false),scanRun=useRef<ScanRun|null>(null);
+ const scanOffset=useRef({x:0,y:0}),scanDrag=useRef<{id:number;x:number;y:number}|null>(null);
+ const [scanMode,setScanMode]=useState(false),[scanDirection,setScanDirection]=useState<ScanDirection>("down");
+ const [scanTime,setScanTime]=useState(4),[scanStatus,setScanStatus]=useState<"ready"|"scanning"|"complete">("ready");
+ const [scanDpi,setScanDpi]=useState(150);
+ const [scanModel,setScanModel]=useState<ScannerModel>("Clean");
+ const [scanFinish,setScanFinish]=useState<ScanFinish>(scannerModels.Clean);
+ const [scanMessage,setScanMessage]=useState("");
+ const [saving,setSaving]=useState(false);
+ const finishedScan=useRef<HTMLCanvasElement|null>(null);
+ function toggleScan(){
+  const enabled=!scanModeRef.current;
+  scanModeRef.current=enabled;
+  scanRun.current=null;
+  scanOffset.current={x:0,y:0};
+  finishedScan.current=null;
+  setScanMessage("");
+  onSourceChange();
+  setScanStatus("ready");
+  setScanMode(enabled);
+ }
+ function startScan(){
+  finishedScan.current=null;
+  setScanMessage("");
+  scanRun.current={start:performance.now(),duration:scanTime*1000,direction:scanDirection,edge:0,
+   dpi:scanDpi,finish:scanFinish,contrast:scannerModels[scanModel].contrast,seed:Math.random()*4294967296>>>0};
+  setScanStatus("scanning");
+ }
+ async function saveScan(){
+  const raw=finishedScan.current,run=scanRun.current;
+  if(!raw||!run||saving)return;
+  setSaving(true);
+  try{
+   const png=await encodeScan(raw,run);
+   const url=URL.createObjectURL(png);
+   const link=document.createElement("a");
+   link.href=url;link.download=`memory-field-scan-${run.dpi}dpi.png`;link.click();
+   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{if(scanRun.current===run)setScanMessage("Could not save PNG.");}
+  finally{setSaving(false);}
+ }
+ function drawScan(now:number,input:HTMLCanvasElement,background:string){
+   const scanOutput=scanCanvas.current,head=scanHead.current;
+   const context=scanOutput?.getContext("2d",{alpha:false});
+   if(!scanOutput||!context||!head)return;
+   const scanContext=context;
+   const {clientWidth:w,clientHeight:h}=scanOutput;
+   const run=scanRun.current;
+   const width=scanOutput.width,height=scanOutput.height;
+   const horizontal=run?.direction==="right";
+   const length=horizontal?width:height;
+   if(run?.edge===length)return;
+   const edge=run?Math.floor(length*clamp((now-run.start)/run.duration,0,1)):0;
+   const previous=run?.edge??0;
+   function drawStrip(from:number,to:number,opacity:number){
+    const size=to-from;
+    if(size<=0)return;
+    const x=horizontal?from:0,y=horizontal?0:from;
+    const sw=horizontal?size:width,sh=horizontal?height:size;
+    scanContext.fillStyle=background;
+    scanContext.fillRect(x,y,sw,sh);
+    scanContext.globalAlpha=opacity;
+    scanContext.drawImage(input,x*input.width/width,y*input.height/height,
+     sw*input.width/width,sh*input.height/height,x,y,sw,sh);
+    scanContext.globalAlpha=1;
+   }
+   drawStrip(previous,edge,1);
+   drawStrip(edge,length,run ? .45 : 1);
+   head.hidden=!run||edge===length;
+   if(run){
+    run.edge=edge;
+    head.classList.toggle("playground-scan-head-vertical",horizontal);
+    head.style.transform=horizontal?`translateX(${edge/width*w}px)`:`translateY(${edge/height*h}px)`;
+    if(edge===length){
+     try{
+      const raw=document.createElement("canvas");
+      raw.width=width;raw.height=height;
+      const snapshot=raw.getContext("2d");
+      if(!snapshot)throw new Error("Scan processing failed");
+      snapshot.drawImage(scanOutput,0,0);
+      drawFinish(raw,run,scanContext,width,height,0,height);
+      finishedScan.current=raw;
+      const size=scanSize(raw,run.dpi);
+      setScanMessage(`${size.width} × ${size.height} px · ${run.dpi} DPI`);
+     }catch{setScanMessage("Could not prepare this scan for export.");}
+     setScanStatus("complete");
+    }
+   }
+  }
+
+ function resize(width:number,height:number){
+  const canvas=scanCanvas.current;
+  if(!canvas)return;
+  canvas.width=width;canvas.height=height;
+  if(scanRun.current){
+   scanRun.current=null;
+   finishedScan.current=null;
+   setScanMessage("");
+   setScanStatus("ready");
+  }
+ }
+ return {
+  active:scanMode,toggle:toggleScan,resize,draw:drawScan,
+  getInput:()=>!scanModeRef.current?null:bypassDelayRef.current?"source":"output",
+  getOffset:()=>scanModeRef.current?scanOffset.current:{x:0,y:0},
+  status:scanStatus==="complete"?(scanMessage||"Scan complete"):scanStatus==="scanning"?"Scanning · move the source":"Ready to scan",
+  actions:<><button type="button" onClick={startScan}>{scanStatus==="scanning"?"Restart scan":"Start scan"}</button>{scanStatus==="complete"&&finishedScan.current&&<button type="button" disabled={saving} onClick={saveScan}>{saving?"Saving…":"Save PNG"}</button>}</>,
+  layer:<><canvas
+   ref={scanCanvas} hidden={!scanMode} className={"playground-scan-canvas"+(scanMode?" is-active":"")} tabIndex={scanMode?0:-1}
+   aria-label="Scan canvas. Drag or use the arrow keys to move the source."
+   onPointerDown={event=>{
+    if(event.button!==0||scanDrag.current)return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    scanDrag.current={id:event.pointerId,x:event.clientX,y:event.clientY};
+   }}
+   onPointerMove={event=>{
+    const drag=scanDrag.current;
+    if(drag?.id!==event.pointerId)return;
+    const bounds=event.currentTarget.getBoundingClientRect();
+    scanOffset.current.x+=(event.clientX-drag.x)/bounds.width;
+    scanOffset.current.y+=(event.clientY-drag.y)/bounds.height;
+    drag.x=event.clientX;drag.y=event.clientY;
+   }}
+   onLostPointerCapture={()=>{scanDrag.current=null}}
+   onKeyDown={event=>{
+    const offset=scanOffset.current, step=event.shiftKey ? .05 : .01;
+    switch(event.key){
+     case "ArrowLeft":offset.x-=step;break;
+     case "ArrowRight":offset.x+=step;break;
+     case "ArrowUp":offset.y-=step;break;
+     case "ArrowDown":offset.y+=step;break;
+     default:return;
+    }
+    event.preventDefault();
+   }}/><div ref={scanHead} className="playground-scan-head" hidden={!scanMode||scanStatus!=="scanning"}/></>,
+  panel:scanMode?(<FloatingScanPanel onClose={toggleScan}>
+    <label className="playground-scan-check"><input type="checkbox" checked={bypassDelay} disabled={scanStatus==="scanning"} onChange={event=>{
+     bypassDelayRef.current=event.target.checked;
+     setBypassDelay(event.target.checked);
+     scanRun.current=null;
+     onSourceChange();
+     setScanStatus("ready");
+    }}/> Bypass delay</label>
+    <p>{bypassDelay?"Scan the live text or image.":"Scan the delayed grid with its current effects."}</p>
+    <label className="playground-scan-control">Direction<select value={scanDirection} onChange={event=>setScanDirection(event.target.value as ScanDirection)}>
+     <option value="down">Top to bottom</option><option value="right">Left to right</option>
+    </select></label>
+    <label className="playground-scan-control">Sweep time <output>{scanTime} s</output>
+     <input type="range" min={1} max={10} step={.5} value={scanTime} onChange={event=>setScanTime(Number(event.target.value))}/>
+    </label>
+    <label className="playground-scan-control">DPI<select value={scanDpi} onChange={event=>setScanDpi(Number(event.target.value))}>
+     {[72,96,150,200,300,600].map(dpi=><option key={dpi} value={dpi}>{dpi} DPI</option>)}
+    </select></label>
+    <label className="playground-scan-control">Scanner model<select value={scanModel} onChange={event=>{
+     const model=event.target.value as ScannerModel;
+     setScanModel(model);
+     setScanFinish(scannerModels[model]);
+    }}>
+     {Object.keys(scannerModels).map(model=><option key={model}>{model}</option>)}
+    </select></label>
+    <label className="playground-scan-check"><input type="checkbox" checked={scanFinish.grayscale}
+     onChange={event=>setScanFinish(finish=>({...finish,grayscale:event.target.checked}))}/> Greyscale</label>
+    {(["paper","scratches","age"] as const).map(key=><label key={key} className="playground-scan-control">
+     {key[0].toUpperCase()+key.slice(1)} <output>{scanFinish[key]}%</output>
+     <input type="range" min={0} max={100} value={scanFinish[key]}
+      onChange={event=>setScanFinish(finish=>({...finish,[key]:Number(event.target.value)}))}/>
+    </label>)}
+    <p>Finish settings apply to the next scan. PNG size uses a 297 mm long edge and keeps the canvas proportions.</p>
+    <p>Drag the source during a scan, or let its motion run. With the canvas focused, use the arrow keys to move it.</p>
+</FloatingScanPanel>
+):null,
+ };
+}
