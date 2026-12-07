@@ -29,8 +29,7 @@ function scanSize(canvas:HTMLCanvasElement,dpi:number){
  return {width:Math.max(1,Math.round(canvas.width*scale)),height:Math.max(1,Math.round(canvas.height*scale))};
 }
 
-// Draw in bounded strips so 600 DPI export does not depend on the browser's
-// maximum canvas area. Use the same scratch positions in the preview and PNG.
+// Apply the finish to the captured frame shared by the preview and PNG.
 function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRenderingContext2D,
  width:number,height:number,top:number,rows:number){
  context.imageSmoothingQuality="high";
@@ -143,8 +142,8 @@ function pngChunk(type:string,data:Uint8Array){
  view.setUint32(chunk.length-4,crc^0xffffffff);
  return chunk;
 }
-async function encodeScan(canvas:HTMLCanvasElement,run:ScanRun){
- const {width,height}=scanSize(canvas,run.dpi);
+async function encodeScan(canvas:HTMLCanvasElement,dpi:number){
+ const {width,height}=scanSize(canvas,dpi);
  const strip=document.createElement("canvas");
  strip.width=width;
  strip.height=Math.min(64,height);
@@ -154,7 +153,9 @@ async function encodeScan(canvas:HTMLCanvasElement,run:ScanRun){
  const compressed=new ReadableStream<Uint8Array>({
   pull(controller){
    const rows=Math.min(strip.height,height-top);
-   drawFinish(canvas,run,context,width,height,top,rows);
+   // Encode the finished preview in bounded strips, including large 600 DPI files.
+   context.imageSmoothingQuality="high";
+   context.drawImage(canvas,0,-top,width,height);
    const rgba=context.getImageData(0,0,width,rows).data;
    const rowSize=width*3+1;
    const rgb=new Uint8Array(rows*rowSize);
@@ -173,9 +174,9 @@ async function encodeScan(canvas:HTMLCanvasElement,run:ScanRun){
  info.setUint32(0,width);info.setUint32(4,height);
  header[8]=8;header[9]=2;
  const density=new Uint8Array(9),densityView=new DataView(density.buffer);
- const pixelsPerMeter=Math.round(run.dpi/.0254);
+ const pixelsPerMeter=Math.round(dpi/.0254);
  densityView.setUint32(0,pixelsPerMeter);densityView.setUint32(4,pixelsPerMeter);density[8]=1;
- const chunks:BlobPart[]=[Uint8Array.of(137,80,78,71,13,10,26,10),pngChunk("IHDR",header),pngChunk("pHYs",density)];
+ const chunks:BlobPart[]=[Uint8Array.of(137,80,78,71,13,10,26,10),pngChunk("IHDR",header),pngChunk("sRGB",Uint8Array.of(0)),pngChunk("pHYs",density)];
  const reader=compressed.getReader();
  try{
   for(;;){
@@ -269,11 +270,11 @@ export function usePlaygroundScan(onSourceChange:()=>void){
   setScanStatus("scanning");
  }
  async function saveScan(){
-  const raw=finishedScan.current,run=scanRun.current;
-  if(!raw||!run||saving)return;
+  const captured=finishedScan.current,run=scanRun.current;
+  if(!captured||!run||saving)return;
   setSaving(true);
   try{
-   const png=await encodeScan(raw,run);
+   const png=await encodeScan(captured,run.dpi);
    const url=URL.createObjectURL(png);
    const link=document.createElement("a");
    link.href=url;link.download=`memory-field-scan-${run.dpi}dpi.png`;link.click();
@@ -317,10 +318,10 @@ export function usePlaygroundScan(onSourceChange:()=>void){
      try{
       const raw=document.createElement("canvas");
       raw.width=width;raw.height=height;
-      const snapshot=raw.getContext("2d");
+      const snapshot=raw.getContext("2d",{alpha:false});
       if(!snapshot)throw new Error("Scan processing failed");
-      snapshot.drawImage(scanOutput,0,0);
-      drawFinish(raw,run,scanContext,width,height,0,height);
+      drawFinish(scanOutput,run,snapshot,width,height,0,height);
+      scanContext.drawImage(raw,0,0);
       finishedScan.current=raw;
       const size=scanSize(raw,run.dpi);
       setScanMessage(`${size.width} × ${size.height} px · ${run.dpi} DPI`);
