@@ -57,7 +57,9 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
  if(paper||age||grayscale||run.model!=="Clean"){
   const pixels=context.getImageData(0,0,width,height),data=pixels.data;
   const warmth=age/100;
-  const grain=paper*.48*(run.model==="Home"?1-.5*paper/100:1);
+  const softPaper=run.model==="Home"||run.model==="Film";
+  const grain=paper*.48*(softPaper?1-.5*paper/100:1);
+  const filmAge=run.model==="Film"&&!grayscale?Math.max(0,(age-65)/35):0;
   const scale=1/unit;
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
@@ -67,6 +69,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
    const band=Math.sin(y/height*87)*grain*.09;
    const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
    const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
+   const filmShift=Math.round(filmAge*unit*(6+3*Math.sin(sy*.021)));
    for(let x=0;x<width;x++){
     const i=(y*width+x)*4;
     const nx=(x+.5)/width-.5,sx=Math.floor(x*scale);
@@ -113,6 +116,12 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       r=14+r*.96-shoulder+emulsion+spill;
       g=9+g*.98-shoulder+emulsion+spill*.27;
       b=14+b*.94-shoulder+emulsion*.82;
+      if(filmShift){
+       const redOffset=(y*width+Math.min(width-1,x+filmShift))*4;
+       const blueOffset=(y*width+Math.min(width-1,x+filmShift*2))*4;
+       r+=(data[redOffset]-data[i])*filmAge*.65;
+       b+=(data[blueOffset+2]-data[i+2])*filmAge*.85;
+      }
       break;
      }
     }
