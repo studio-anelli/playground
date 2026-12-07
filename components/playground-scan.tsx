@@ -66,9 +66,12 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   const filmAge=run.model==="Film"&&!grayscale?Math.max(0,(age-65)/35):0;
   const scale=1/unit;
   const filmSource=filmAge?data.slice():null;
+  const leakSide=run.seed&1?1:-1;
+  const leakCenter=surfaceNoise(19,23,run.seed)*.46;
   const filmLight=(x:number,y:number)=>{
    const i=(clamp(y,0,height-1)*width+clamp(x,0,width-1))*4;
-   return filmSource![i]*.2126+filmSource![i+1]*.7152+filmSource![i+2]*.0722;
+   const r=filmSource![i],g=filmSource![i+1],b=filmSource![i+2];
+   return (r*.2126+g*.7152+b*.0722)*.65+Math.max(r,g,b)*.35;
   };
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
@@ -78,6 +81,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
    const band=Math.sin(y/height*87)*grain*.09;
    const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
    const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
+   const leakDistance=(ny-leakCenter)/.65;
    const filmRadius=Math.max(1,Math.round(unit*(3.5+1.5*Math.sin(sy*.014))));
    for(let x=0;x<width;x++){
     const i=(y*width+x)*4;
@@ -85,6 +89,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
     const noise=surfaceNoise(sx,sy,run.seed);
     let r=data[i],g=data[i+1],b=data[i+2];
     let luma=r*.2126+g*.7152+b*.0722;
+    const filmShadow=run.model==="Film"?.38+.62*clamp(luma/105,0,1):1;
     switch(run.model){
      case "Office":{
       const threshold=halftone[(sy&3)*4+(sx&3)]*12+37;
@@ -121,7 +126,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       const adjacent=Math.max(data[offset],data[offset+1],data[offset+2]);
       const spill=Math.max(0,adjacent-Math.max(164,luma))*.26;
       const shoulder=Math.max(0,luma-168)*(.32+dyeFade*.14);
-      const emulsion=noise*(8+13*(1-Math.abs(luma-118)/137));
+      const emulsion=noise*(8+13*(1-Math.abs(luma-118)/137))*filmShadow;
       r=14+r*.96-shoulder+emulsion+spill;
       g=9+g*.98-shoulder+emulsion+spill*.27;
       b=14+b*.94-shoulder+emulsion*.82;
@@ -131,9 +136,9 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
        const far=(filmLight(x-2*filmRadius,y-filmRadius)+filmLight(x+2*filmRadius,y+filmRadius)
         +filmLight(x+filmRadius,y-2*filmRadius)+filmLight(x-filmRadius,y+2*filmRadius))*.25;
        const spread=near*.65+far*.35;
-       const uneven=.8+.2*Math.sin(sx*.007+sy*.011);
-       const glow=Math.max(0,spread-Math.max(58,luma))*filmAge*uneven;
-       const coolEdge=Math.max(0,luma-spread)*filmAge*uneven;
+       const light=filmLight(x,y);
+       const glow=Math.max(0,spread-Math.max(28,light))*filmAge*.65;
+       const coolEdge=Math.max(0,light-spread)*filmAge*.35;
        r+=glow*.92;
        g+=glow*.27+coolEdge*.16;
        b+=glow*.38+coolEdge*.32;
@@ -142,23 +147,24 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
      }
     }
     luma=r*.2126+g*.7152+b*.0722;
-    const fade=noise*grain+band+warmth*(15-(nx*nx+ny*ny)*64);
+    const fade=(noise*grain+band)*filmShadow+warmth*(15-(nx*nx+ny*ny)*64);
     if(monochrome){
      const highlight=clamp((luma-65)/170,0,1);
      data[i]=data[i+1]=data[i+2]=luma+fade+24*aging*highlight**1.5;
     }else if(dyeFade){
-     const shadowLift=13*dyeFade*(1-clamp(luma/255,0,1));
+     const shadowLift=7*dyeFade*filmShadow*(1-clamp(luma/255,0,1));
      if(grayscale){
       data[i]=data[i+1]=data[i+2]=luma+fade+shadowLift;
      }else{
-      // Broad, overlapping patches of dye fade, with a different cast in the shadows.
-      const cloud=Math.sin(nx*7+ny*5)*.64+Math.sin(nx*13-ny*9)*.36;
-      const tint=dyeFade*(.6+.4*Math.sin(nx*4-ny*6));
-      const saturation=1-dyeFade*(.12+.12*(cloud+1));
+      // A single irregular edge leak fades into the frame.
+      const edgeDistance=(.5-nx*leakSide)/.43;
+      const falloff=clamp(1-edgeDistance-edgeDistance*leakDistance*.3-leakDistance**2,0,1);
+      const leak=dyeFade*falloff**2*filmShadow;
+      const saturation=1-dyeFade*.14;
       const base=luma+fade+shadowLift;
-      data[i]=base+(r-luma)*saturation+tint*(8+cloud*22);
-      data[i+1]=base+(g-luma)*saturation-tint*cloud*15;
-      data[i+2]=base+(b-luma)*saturation+tint*(10-cloud*9);
+      data[i]=base+(r-luma)*saturation+leak*33;
+      data[i+1]=base+(g-luma)*saturation+leak*8;
+      data[i+2]=base+(b-luma)*saturation+leak*13;
      }
     }else if(grayscale){
      data[i]=data[i+1]=data[i+2]=luma+fade;
