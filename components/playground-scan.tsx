@@ -57,15 +57,21 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
 
  if(paper||age||grayscale||run.model!=="Clean"){
   const pixels=context.getImageData(0,0,width,height),data=pixels.data;
-  const warmth=age/100;
+  const aging=age/100;
+  const monochrome=run.model==="Office"||run.model==="’80s";
+  const warmth=run.model==="Film"||monochrome?0:aging;
+  const dyeFade=run.model==="Film"?aging:0;
   const softPaper=run.model==="Home"||run.model==="Film";
-  const grain=paper*.48*(softPaper?1-.5*paper/100:1);
+  const grain=paper*.48*(softPaper?1-.5*paper/100:1)*(run.model==="Film"?.65:1);
   const filmAge=run.model==="Film"&&!grayscale?Math.max(0,(age-65)/35):0;
   const scale=1/unit;
   const filmSource=filmAge?data.slice():null;
+  const leakSide=run.seed&1?1:-1;
+  const leakCenter=surfaceNoise(19,23,run.seed)*.46;
   const filmLight=(x:number,y:number)=>{
    const i=(clamp(y,0,height-1)*width+clamp(x,0,width-1))*4;
-   return filmSource![i]*.2126+filmSource![i+1]*.7152+filmSource![i+2]*.0722;
+   const r=filmSource![i],g=filmSource![i+1],b=filmSource![i+2];
+   return (r*.2126+g*.7152+b*.0722)*.65+Math.max(r,g,b)*.35;
   };
   const channelOffset=Math.max(1,Math.round(2/scale));
   const haloOffset=Math.max(1,Math.round(5/scale));
@@ -75,6 +81,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
    const band=Math.sin(y/height*87)*grain*.09;
    const feedJitter=run.model==="’80s"?Math.round(Math.max(0,Math.sin(sy*.31))**8*4/scale):0;
    const exposure=run.model==="’80s"?Math.sin(sy*.036)*15+Math.sin(sy*.59)*5:0;
+   const leakDistance=(ny-leakCenter)/.65;
    const filmRadius=Math.max(1,Math.round(unit*(3.5+1.5*Math.sin(sy*.014))));
    for(let x=0;x<width;x++){
     const i=(y*width+x)*4;
@@ -82,6 +89,7 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
     const noise=surfaceNoise(sx,sy,run.seed);
     let r=data[i],g=data[i+1],b=data[i+2];
     let luma=r*.2126+g*.7152+b*.0722;
+    const filmShadow=run.model==="Film"?.38+.62*clamp(luma/105,0,1):1;
     switch(run.model){
      case "Office":{
       const threshold=halftone[(sy&3)*4+(sx&3)]*12+37;
@@ -117,8 +125,8 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
       const offset=(y*width+Math.min(width-1,x+haloOffset))*4;
       const adjacent=Math.max(data[offset],data[offset+1],data[offset+2]);
       const spill=Math.max(0,adjacent-Math.max(164,luma))*.26;
-      const shoulder=luma>168?(luma-168)*.32:0;
-      const emulsion=noise*(12+18*(1-Math.abs(luma-118)/137));
+      const shoulder=Math.max(0,luma-168)*(.32+dyeFade*.14);
+      const emulsion=noise*(8+13*(1-Math.abs(luma-118)/137))*filmShadow;
       r=14+r*.96-shoulder+emulsion+spill;
       g=9+g*.98-shoulder+emulsion+spill*.27;
       b=14+b*.94-shoulder+emulsion*.82;
@@ -128,9 +136,9 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
        const far=(filmLight(x-2*filmRadius,y-filmRadius)+filmLight(x+2*filmRadius,y+filmRadius)
         +filmLight(x+filmRadius,y-2*filmRadius)+filmLight(x-filmRadius,y+2*filmRadius))*.25;
        const spread=near*.65+far*.35;
-       const uneven=.8+.2*Math.sin(sx*.007+sy*.011);
-       const glow=Math.max(0,spread-Math.max(58,luma))*filmAge*uneven;
-       const coolEdge=Math.max(0,luma-spread)*filmAge*uneven;
+       const light=filmLight(x,y);
+       const glow=Math.max(0,spread-Math.max(28,light))*filmAge*.65;
+       const coolEdge=Math.max(0,light-spread)*filmAge*.35;
        r+=glow*.92;
        g+=glow*.27+coolEdge*.16;
        b+=glow*.38+coolEdge*.32;
@@ -139,8 +147,26 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
      }
     }
     luma=r*.2126+g*.7152+b*.0722;
-    const fade=noise*grain+band+warmth*(15-(nx*nx+ny*ny)*64);
-    if(grayscale){
+    const fade=(noise*grain+band)*filmShadow+warmth*(15-(nx*nx+ny*ny)*64);
+    if(monochrome){
+     const highlight=clamp((luma-65)/170,0,1);
+     data[i]=data[i+1]=data[i+2]=luma+fade+24*aging*highlight**1.5;
+    }else if(dyeFade){
+     const shadowLift=7*dyeFade*filmShadow*(1-clamp(luma/255,0,1));
+     if(grayscale){
+      data[i]=data[i+1]=data[i+2]=luma+fade+shadowLift;
+     }else{
+      // A single irregular edge leak fades into the frame.
+      const edgeDistance=(.5-nx*leakSide)/.43;
+      const falloff=clamp(1-edgeDistance-edgeDistance*leakDistance*.3-leakDistance**2,0,1);
+      const leak=dyeFade*falloff**2*filmShadow;
+      const saturation=1-dyeFade*.14;
+      const base=luma+fade+shadowLift;
+      data[i]=base+(r-luma)*saturation+leak*33;
+      data[i+1]=base+(g-luma)*saturation+leak*8;
+      data[i+2]=base+(b-luma)*saturation+leak*13;
+     }
+    }else if(grayscale){
      data[i]=data[i+1]=data[i+2]=luma+fade;
     }else{
      const saturation=1-warmth*.5;
@@ -175,19 +201,26 @@ function drawFinish(canvas:HTMLCanvasElement,run:ScanRun,context:CanvasRendering
   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
   return seed/4294967296;
  }
- for(let i=0;i<Math.round(scratches*.36);i++){
+ const scratchCount=Math.round(scratches*.18);
+ const fullLengthChance=Math.max(0,(scratches-30)/70)*.22;
+ const fullLength=scratches>=90||surfaceNoise(13,17,run.seed)+.5<fullLengthChance;
+ for(let i=0;i<scratchCount;i++){
   const x=random()*width,y=random()*height;
   context.strokeStyle=i%4?"rgba(255,255,255,.26)":"rgba(0,0,0,.24)";
   context.lineWidth=(.4+random()*1.5)*unit;
   context.beginPath();
-  context.moveTo(x,y);
   const drift=(random()-.5)*3*unit;
-  const length=(random()*.55+.03)*(horizontal?width:height);
-  context.lineTo(x+(horizontal?length:drift),y+(horizontal?drift:length));
+  const sweepLength=horizontal?width:height;
+  const traverse=i===0&&fullLength;
+  const length=traverse?sweepLength:(random()*.55+.03)*sweepLength;
+  const startX=traverse&&horizontal?0:x;
+  const startY=traverse&&!horizontal?0:y;
+  context.moveTo(startX,startY);
+  context.lineTo(startX+(horizontal?length:drift),startY+(horizontal?drift:length));
   context.stroke();
  }
  if(run.model==="2000s"||run.model==="Film"||run.model==="Office"||run.model==="’80s"){
-  const dustCount=Math.round(Math.max(0,scratches-70)*.6);
+  const dustCount=Math.round(Math.max(0,scratches-28)*.25);
   for(let i=0;i<dustCount;i++){
    const x=random()*width,y=random()*height;
    context.fillStyle=i%4?"rgba(255,255,255,.32)":"rgba(0,0,0,.26)";
