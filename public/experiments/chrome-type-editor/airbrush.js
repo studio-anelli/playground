@@ -9,8 +9,9 @@ function pigment(x,y){
 export function paintAirbrush(output,source,width,unit,{amount,softness,grain,shadow,highlight}){
  const dark=rgb(shadow),light=rgb(highlight);
  const darkLuma=luma(...dark),lightLuma=luma(...light);
- const radius=Math.max(1,Math.round((1+softness*3)*unit));
- const offsets=[-radius,radius,-radius*width,radius*width];
+ const radius=Math.max(1,Math.round((2+softness*9)*unit));
+ const taps=[[-radius,0],[radius,0],[0,-radius],[0,radius],
+  [-radius,-radius],[radius,-radius],[-radius,radius],[radius,radius]];
  for(let i=0;i<source.length;i+=4){
   const alpha=source[i+3];
   output[i+3]=alpha;
@@ -18,11 +19,13 @@ export function paintAirbrush(output,source,width,unit,{amount,softness,grain,sh
   const x=(i/4)%width,y=Math.floor(i/4/width);
   let r=source[i],g=source[i+1],b=source[i+2],weight=1;
   if(softness){
-   for(const offset of offsets){
-    if((offset===-radius&&x<radius)||(offset===radius&&x>=width-radius))continue;
-    const j=i+offset*4;
+   for(const [dx,dy] of taps){
+    if(x+dx<0||x+dx>=width)continue;
+    const j=i+(dx+dy*width)*4;
     if(j<0||j>=source.length)continue;
-    const w=source[j+3]/255*softness*.65;
+    const contrast=(Math.abs(source[i]-source[j])+Math.abs(source[i+1]-source[j+1])+
+     Math.abs(source[i+2]-source[j+2]))/(3*(15+softness*45));
+    const w=source[j+3]/255*softness*.7/(1+contrast**4);
     r+=source[j]*w;g+=source[j+1]*w;b+=source[j+2]*w;weight+=w;
    }
   }

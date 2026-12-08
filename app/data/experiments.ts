@@ -16,7 +16,7 @@ const experimentCatalog: Experiment[] = [
   {
     id: "REC-15",
     slug: "chrome-type",
-    title: "Chrome Type",
+    title: "Airbrush",
     kind: "tool",
     status: "test",
     year: "2026",

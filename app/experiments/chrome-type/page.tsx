@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 
-export const metadata = { title: "Chrome Type · Playground" };
+export const metadata = { title: "Airbrush · Playground" };
 
 export default function ChromeTypePage() {
   return (
@@ -10,11 +10,11 @@ export default function ChromeTypePage() {
         <a href="/" target="_top" className="back-link" style={{ whiteSpace: "nowrap", fontWeight: 500 }}>
           <ArrowLeft aria-hidden="true" /> Back to Playground
         </a>
-        <h1>Chrome Type</h1>
+        <h1>Airbrush</h1>
         <span>REC-15 / Tool / Test</span>
       </header>
       <iframe
-        title="Chrome Type editor"
+        title="Airbrush editor"
         src="/experiments/chrome-type-editor/index.html"
         style={{ width: "100%", height: "calc(100svh - 52px)", border: 0, background: "#171916" }}
       />
