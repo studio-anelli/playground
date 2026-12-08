@@ -36,8 +36,8 @@ button{color:#171916;background:#e7fa73;border:0;border-radius:4px;padding:9px 1
 <div class="swatches"><label>Shadow colour<input id="low" type="color" value="#203058"></label><label>Body colour<input id="mid" type="color" value="#f25468"></label><label>Highlight colour<input id="high" type="color" value="#ffd1a0"></label></div>
 <label><span>Highlight width <output id="spreadValue"></output></span><input id="spread" type="range" min="0" max="100" value="52"></label>
 <label><span>Width <output id="shapeValue"></output></span><input id="shape" type="range" min="60" max="130" value="100"></label>
-<label><span>Shadow strength <output id="shadowValue"></output></span><input id="shadow" type="range" min="0" max="100" value="36"></label>
-<label><span>Shadow softness <output id="softnessValue"></output></span><input id="softness" type="range" min="0" max="100" value="45"></label>
+<label><span>Shadow strength <output id="shadowValue"></output></span><input id="shadow" type="range" min="0" max="100" value="60"></label>
+<label><span>Shadow softness <output id="softnessValue"></output></span><input id="softness" type="range" min="0" max="100" value="14"></label>
 <label id="detail-control" hidden><span>Original colours <output id="detailValue"></output></span><input id="detail" type="range" min="0" max="100" value="40"></label>
 </div>
 <label><span>Depth <output id="depthValue"></output></span><input id="depth" type="range" min="0" max="42" value="20"></label>
@@ -138,11 +138,13 @@ function draw(){
    // Tint the offset silhouette before drawing the surface.
    f.clearRect(0,0,w,h);f.drawImage(mask,0,0);f.globalCompositeOperation='source-in';f.fillStyle='#141120';f.fillRect(0,0,w,h);f.globalCompositeOperation='source-over';
    ctx.save();ctx.globalAlpha=shadow/100;ctx.filter='blur('+(softness*.26)+'px)';
-   ctx.drawImage(face,dx*(depth+25),dy*(depth+25));ctx.restore();
+   ctx.drawImage(face,dx*(depth+48),dy*(depth+48));ctx.restore();
   }
   if(depth){
-   f.clearRect(0,0,w,h);f.drawImage(mask,0,0);f.globalCompositeOperation='source-in';f.fillStyle=byId('low').value;f.fillRect(0,0,w,h);f.globalCompositeOperation='source-over';
-   for(let z=depth;z>0;z--)ctx.drawImage(face,dx*z*.75,dy*z*.75);
+   f.clearRect(0,0,w,h);f.drawImage(mask,0,0);f.globalCompositeOperation='source-in';const wall=f.createLinearGradient(0,h*.25,0,h*.75);
+   wall.addColorStop(0,byId('high').value);wall.addColorStop(.4,byId('mid').value);wall.addColorStop(1,byId('low').value);
+   f.fillStyle=wall;f.fillRect(0,0,w,h);f.globalCompositeOperation='source-over';
+   for(let z=depth;z>0;z--)ctx.drawImage(face,dx*z*1.1,dy*z*1.1);
   }
   shadeMaterial(f,geometry,{w,h,puff:bulge,shine,spread,detail,smoothing,vibrance,light,colors:['low','mid','high'].map(id=>byId(id).value)});
  ctx.drawImage(face,0,0);
