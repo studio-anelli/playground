@@ -21,6 +21,10 @@ input[type=color]{width:100%;height:34px;background:#282b25;border:1px solid #61
 button{color:#191b18;background:#e7fa73;border:0;border-radius:4px;padding:9px 14px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled,fieldset:disabled{opacity:.5}
 fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:16px}
+button.secondary{color:#f5f4ed;background:#30332c;border:1px solid #616558}
+button[aria-pressed=true]{color:#191b18;background:#e7fa73;border-color:#e7fa73}
+.preview-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#image-name{overflow-wrap:anywhere}
 small,output{color:#c6caaf}
 [hidden]{display:none}
 @media(max-width:680px){main{grid-template-columns:1fr}aside{border-left:0}canvas{max-height:48dvh}}
@@ -31,16 +35,22 @@ small,output{color:#c6caaf}
 <main>
 <figure id="stage"><span id="empty">Drop an image here</span><canvas id="preview" aria-label="Image preview" hidden></canvas></figure>
 <aside>
-<label>Image<input id="file" type="file" accept="image/*"></label>
+<input id="file" type="file" accept="image/*" hidden>
+<button class="secondary" id="choose" type="button">Choose image</button>
+<small id="image-name" hidden></small>
 <fieldset id="controls" disabled>
-<label><span>Strength <output></output></span><input id="amount" type="range" min="0" max="100" value="82"></label>
-<label><span>Surface softness <output></output></span><input id="softness" type="range" min="0" max="100" value="60"></label>
+<label><span>Strength <output></output></span><input id="amount" type="range" min="0" max="100" value="92"></label>
+<label><span>Surface softness <output></output></span><input id="softness" type="range" min="0" max="100" value="75"></label>
 <label><span>Pigment grain <output></output></span><input id="grain" type="range" min="0" max="100" value="25"></label>
 <div class="swatches">
 <label>Shadow tint<input id="shadow" type="color" value="#393555"></label>
 <label>Highlight tint<input id="highlight" type="color" value="#f0ebdd"></label>
 </div>
-<label><span>Original / Airbrush <output></output></span><input id="compare" type="range" min="0" max="100" value="100" aria-label="Original to Airbrush comparison"></label>
+<label><span>Tint amount <output></output></span><input id="tint" type="range" min="0" max="100" value="44"></label>
+<div class="preview-options" role="group" aria-label="Preview">
+<button class="secondary" id="original-view" type="button" aria-pressed="false">Original</button>
+<button class="secondary" id="finish-view" type="button" aria-pressed="true">Airbrush</button>
+</div>
 </fieldset>
 <small id="status" role="status">Choose an image to get started.</small>
 </aside>
@@ -52,19 +62,19 @@ const byId=id=>document.getElementById(id);
 const preview=byId('preview'),ctx=preview.getContext('2d');
 const canvas=document.createElement('canvas'),sourceCtx=canvas.getContext('2d',{willReadFrequently:true});
 const status=byId('status'),save=byId('save');
-let image,original,processed,frame,revision=0,filename='image',exporting=false;
+let image,original,processed,frame,revision=0,filename='image',exporting=false,showOriginal=false;
 
 function settings(){
  const value=id=>byId(id).value;
  return {amount:value('amount')/100,softness:value('softness')/100,grain:value('grain')/100,
-  shadow:value('shadow'),highlight:value('highlight')};
+  tint:value('tint')/100,shadow:value('shadow'),highlight:value('highlight')};
 }
-function raster(limit){
- const scale=Math.min(1,limit/Math.max(image.naturalWidth,image.naturalHeight));
- canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
- canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+function raster(limit, input=image){
+ const scale=Math.min(1,limit/Math.max(input.naturalWidth,input.naturalHeight));
+ canvas.width=Math.max(1,Math.round(input.naturalWidth*scale));
+ canvas.height=Math.max(1,Math.round(input.naturalHeight*scale));
  sourceCtx.imageSmoothingQuality='high';
- sourceCtx.drawImage(image,0,0,canvas.width,canvas.height);
+ sourceCtx.drawImage(input,0,0,canvas.width,canvas.height);
  return sourceCtx.getImageData(0,0,canvas.width,canvas.height);
 }
 function process(source,options){
@@ -73,11 +83,17 @@ function process(source,options){
  return result;
 }
 function compare(){
- if(!processed)return;
- const split=Math.round(preview.width*byId('compare').value/100);
- ctx.putImageData(original,0,0);
- if(split)ctx.putImageData(processed,0,0,0,0,split,preview.height);
+ const data=showOriginal?original:(processed||original);
+ if(data)ctx.putImageData(data,0,0);
 }
+function setView(originalView){
+ showOriginal=originalView;
+ byId('original-view').setAttribute('aria-pressed',String(originalView));
+ byId('finish-view').setAttribute('aria-pressed',String(!originalView));
+ compare();
+}
+byId('original-view').addEventListener('click',()=>setView(true));
+byId('finish-view').addEventListener('click',()=>setView(false));
 function schedule(){
  cancelAnimationFrame(frame);
  frame=requestAnimationFrame(()=>{
@@ -92,8 +108,7 @@ for(const input of document.querySelectorAll('fieldset input')){
  update();
  input.addEventListener('input',()=>{
   update();
-  if(input.id==='compare')compare();
-  else schedule();
+  schedule();
  });
 }
 async function load(file){
@@ -114,12 +129,17 @@ async function load(file){
   byId('empty').hidden=true;
   byId('controls').disabled=false;
   save.disabled=exporting;
-  status.textContent=file.name+' · '+image.naturalWidth+' × '+image.naturalHeight;
+  byId('image-name').textContent=file.name+' · '+image.naturalWidth+' × '+image.naturalHeight;
+  byId('image-name').hidden=false;
+  byId('choose').textContent='Replace image';
+  status.textContent='';
+  setView(false);
   schedule();
  }catch{
   if(request===revision)status.textContent='This image could not be opened.';
  }finally{URL.revokeObjectURL(url)}
 }
+byId('choose').addEventListener('click',()=>byId('file').click());
 byId('file').addEventListener('change',event=>{
  load(event.target.files[0]);
  event.target.value='';
@@ -132,9 +152,12 @@ byId('stage').addEventListener('drop',event=>{
 save.addEventListener('click',async()=>{
  if(!image||exporting)return;
  exporting=save.disabled=true;
- const request=revision,name=filename,options=settings();
+ status.textContent='Preparing PNG…';
+ save.textContent='Saving…';
+ const request=revision,name=filename,options=settings(),input=image;
  try{
-  const result=process(raster(4096),options);
+  await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  const result=process(raster(4096,input),options);
   sourceCtx.putImageData(result,0,0);
   const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!png)throw Error('PNG encoding failed.');
@@ -146,7 +169,7 @@ save.addEventListener('click',async()=>{
   if(revision===request)status.textContent='PNG exported · '+result.width+' × '+result.height;
  }catch{
   if(revision===request)status.textContent='Could not export this image.';
- }finally{exporting=save.disabled=false}
+ }finally{exporting=save.disabled=false;save.textContent='Save PNG';}
 });
 </script>
 </body>
