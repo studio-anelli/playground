@@ -16,13 +16,13 @@ function blurPass(input,output,rows,columns,rowStep,columnStep,radius){
   }
  }
 }
-function surfaceFor(geometry,w,h,puff,smoothing){
+function surfaceFor(geometry,w,h,puff,smoothing,unit){
  const previous=surfaces.get(geometry);
  if(previous?.puff===puff&&previous.smoothing===smoothing)return previous;
  const {distance,alpha}=geometry;
  const relief=new Float32Array(distance.length);
  const scratch=new Float32Array(distance.length);
- const radius=7+puff*.68,lift=2+puff*.8;
+ const radius=(7+puff*.68)*unit,lift=(2+puff*.8)*unit;
  let top=h,bottom=0;
  for(let i=0;i<distance.length;i++){
   if(alpha[i]){
@@ -32,7 +32,7 @@ function surfaceFor(geometry,w,h,puff,smoothing){
   const t=clamp(distance[i]/radius);
   relief[i]=lift*Math.sqrt(t*(2-t));
  }
- const filterRadius=1+Math.round(smoothing*.065);
+ const filterRadius=(1+Math.round(smoothing*.065))*unit;
  for(let pass=0;pass<3;pass++){
   blurPass(relief,scratch,h,w,w,1,filterRadius);
   blurPass(scratch,relief,w,h,1,w,filterRadius);
@@ -41,11 +41,11 @@ function surfaceFor(geometry,w,h,puff,smoothing){
  surfaces.set(geometry,surface);
  return surface;
 }
-export function shadeMaterial(context,geometry,{w,h,colors,puff,shine,spread,detail,smoothing,vibrance,light}){
+export function shadeMaterial(context,geometry,{w,h,unit=1,colors,puff,shine,spread,detail,smoothing,vibrance,light}){
  const {alpha,pixels}=geometry;
  const image=context.createImageData(w,h),out=image.data;
  const palette=colors.map(rgb);
- const {relief,top,span}=surfaceFor(geometry,w,h,puff,smoothing);
+ const {relief,top,span}=surfaceFor(geometry,w,h,puff,smoothing,unit);
  const power=14+280*(1-spread/100)**2;
  const lightZ=Math.sqrt(Math.max(.12,1-light.x**2-light.y**2));
  const halfLength=Math.hypot(light.x,light.y,1+lightZ);
