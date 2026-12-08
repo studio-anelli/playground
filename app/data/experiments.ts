@@ -14,6 +14,16 @@ export type Experiment = {
 
 const experimentCatalog: Experiment[] = [
   {
+    id: "REC-15",
+    slug: "chrome-type",
+    title: "Chrome Type",
+    kind: "tool",
+    status: "test",
+    year: "2026",
+    tags: ["typography", "image processing", "PNG"],
+    summary: "Shape editable type and image cutouts with inflated surfaces, coloured reflections and movable light.",
+  },
+  {
     id: "REC-14",
     slug: "cell-field",
     title: "Cell Field",
