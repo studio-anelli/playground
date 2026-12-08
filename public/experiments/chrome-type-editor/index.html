@@ -27,9 +27,12 @@ button{color:#171916;background:#e7fa73;border:0;border-radius:4px;padding:9px 1
 <label>Alignment<select id="align"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select></label>
 </div>
 
-<label>Background<select id="back"><option value="clear">Transparent</option><option value="dark">Near-black teal</option><option value="sky">Cloud blue</option></select></label>
+<label>Background<select id="back"><option value="clear">Transparent</option><option value="solid">Solid colour</option><option value="dark">Near-black teal</option><option value="sky">Cloud blue</option></select></label>
+<label id="background-colour-control" hidden>Background colour<input id="background-colour" type="color" value="#172257"></label>
 <label><span>Puffiness <output id="bulgeValue"></output></span><input id="bulge" type="range" min="0" max="100" value="55"></label>
 <div id="material-controls">
+<label><span>Surface smoothing <output id="smoothingValue"></output></span><input id="smoothing" type="range" min="0" max="100" value="35"></label>
+<label><span>Vibrance <output id="vibranceValue"></output></span><input id="vibrance" type="range" min="0" max="100" value="60"></label>
 <div class="swatches"><label>Shadow colour<input id="low" type="color" value="#203058"></label><label>Body colour<input id="mid" type="color" value="#f25468"></label><label>Highlight colour<input id="high" type="color" value="#ffd1a0"></label></div>
 <label><span>Highlight width <output id="spreadValue"></output></span><input id="spread" type="range" min="0" max="100" value="52"></label>
 <label><span>Width <output id="shapeValue"></output></span><input id="shape" type="range" min="60" max="130" value="100"></label>
@@ -39,7 +42,7 @@ button{color:#171916;background:#e7fa73;border:0;border-radius:4px;padding:9px 1
 </div>
 <label><span>Depth <output id="depthValue"></output></span><input id="depth" type="range" min="0" max="42" value="20"></label>
 <label><span>Warp <output id="warpValue"></output></span><input id="warp" type="range" min="0" max="40" value="21"></label>
-<label><span>Shine <output id="shineValue"></output></span><input id="shine" type="range" min="0" max="100" value="78"></label>
+<label><span>Specular strength <output id="shineValue"></output></span><input id="shine" type="range" min="0" max="100" value="78"></label>
 <small id="status" role="status">Drag on the artwork to move the light.</small>
 </aside></main>
 <script type="module">
@@ -96,6 +99,7 @@ function outline(word,font,warp,round,shape,imageMode,{size,weight,tracking,lead
 function background(mode){
  ctx.clearRect(0,0,w,h);
  if(mode==='clear')return;
+ if(mode==='solid'){ctx.fillStyle=byId('background-colour').value;ctx.fillRect(0,0,w,h);return;}
  const sky=ctx.createLinearGradient(0,0,0,h);
  sky.addColorStop(0,mode==='sky'?'#272c5b':'#080f15');
  sky.addColorStop(1,mode==='sky'?'#4e9dcb':'#164841');
@@ -116,10 +120,12 @@ function draw(){
  const values=ids=>ids.map(id=>{const v=+byId(id).value;byId(id+'Value').value=v;return v});
  const [bulge,depth,warp,shine]=values(['bulge','depth','warp','shine']);
  const [size,weight,tracking,leading]=values(['size','weight','tracking','leading']);
- const [shape,spread,shadow,softness,detail]=values(['shape','spread','shadow','softness','detail']);
+ const [shape,spread,shadow,softness,detail,smoothing,vibrance]=values(['shape','spread','shadow','softness','detail','smoothing','vibrance']);
  const align=byId('align').value;
  const imageMode=byId('composition').value==='image';
- background(byId('back').value);
+ const back=byId('back').value;
+ byId('background-colour-control').hidden=back!=='solid';
+ background(back);
  for(const id of ['font-control','text-control','type-controls'])byId(id).hidden=imageMode;
  for(const id of ['image-control','detail-control'])byId(id).hidden=!imageMode;
  const key=JSON.stringify([word,font,warp,bulge,shape,imageMode,imageRevision,fontRevision,size,weight,tracking,leading,align]);
@@ -138,7 +144,7 @@ function draw(){
    f.clearRect(0,0,w,h);f.drawImage(mask,0,0);f.globalCompositeOperation='source-in';f.fillStyle=byId('low').value;f.fillRect(0,0,w,h);f.globalCompositeOperation='source-over';
    for(let z=depth;z>0;z--)ctx.drawImage(face,dx*z*.75,dy*z*.75);
   }
-  shadeMaterial(f,geometry,{w,h,puff:bulge,shine,spread,detail,light,colors:['low','mid','high'].map(id=>byId(id).value)});
+  shadeMaterial(f,geometry,{w,h,puff:bulge,shine,spread,detail,smoothing,vibrance,light,colors:['low','mid','high'].map(id=>byId(id).value)});
  ctx.drawImage(face,0,0);
 }
 function invalidate(){if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;draw()})}}
