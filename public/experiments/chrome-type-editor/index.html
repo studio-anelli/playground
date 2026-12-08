@@ -25,6 +25,9 @@ button.secondary{color:#f5f4ed;background:#30332c;border:1px solid #616558}
 button[aria-pressed=true]{color:#191b18;background:#e7fa73;border-color:#e7fa73}
 .preview-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #image-name{overflow-wrap:anywhere}
+select{max-width:100%;background:#30332c;color:inherit;border:1px solid #616558;border-radius:4px;padding:7px}
+.tone-controls{display:grid;gap:12px;margin-top:12px}
+summary{cursor:pointer}
 small,output{color:#c6caaf}
 [hidden]{display:none}
 @media(max-width:680px){main{grid-template-columns:1fr}aside{border-left:0}canvas{max-height:48dvh}}
@@ -47,6 +50,19 @@ small,output{color:#c6caaf}
 <label>Highlight tint<input id="highlight" type="color" value="#f0ebdd"></label>
 </div>
 <label><span>Tint amount <output></output></span><input id="tint" type="range" min="0" max="100" value="44"></label>
+<details open>
+<summary>Image adjustments</summary>
+<div class="tone-controls">
+<label><span>Exposure <output></output></span><input id="exposure" type="range" min="-200" max="200" value="0"></label>
+<label><span>Highlights <output></output></span><input id="highlights" type="range" min="-100" max="100" value="0"></label>
+<label><span>Shadows <output></output></span><input id="shadows" type="range" min="-100" max="100" value="0"></label>
+<label><span>Whites <output></output></span><input id="whites" type="range" min="-100" max="100" value="0"></label>
+<label><span>Blacks <output></output></span><input id="blacks" type="range" min="-100" max="100" value="0"></label>
+<label><span>Luminance <output></output></span><input id="luminance" type="range" min="-100" max="100" value="0"></label>
+<label><span>Sharpness <output></output></span><input id="sharpness" type="range" min="0" max="100" value="0"></label>
+</div>
+</details>
+<label>PNG resolution<select id="resolution"><option value="1">Original size (up to 4096 px)</option><option value="2">2× upscale (up to 4096 px)</option></select><small id="export-size"></small></label>
 <div class="preview-options" role="group" aria-label="Preview">
 <button class="secondary" id="original-view" type="button" aria-pressed="false">Original</button>
 <button class="secondary" id="finish-view" type="button" aria-pressed="true">Airbrush</button>
@@ -57,6 +73,7 @@ small,output{color:#c6caaf}
 </main>
 <script type="module">
 import {paintAirbrush} from './airbrush.js';
+import {adjustImage} from './adjustments.js';
 
 const byId=id=>document.getElementById(id);
 const preview=byId('preview'),ctx=preview.getContext('2d');
@@ -69,17 +86,33 @@ function settings(){
  return {amount:value('amount')/100,softness:value('softness')/100,grain:value('grain')/100,
   tint:value('tint')/100,shadow:value('shadow'),highlight:value('highlight')};
 }
-function raster(limit, input=image){
- const scale=Math.min(1,limit/Math.max(input.naturalWidth,input.naturalHeight));
- canvas.width=Math.max(1,Math.round(input.naturalWidth*scale));
- canvas.height=Math.max(1,Math.round(input.naturalHeight*scale));
+function exportDimensions(input,multiplier,limit=4096){
+ const scale=Math.min(multiplier,limit/Math.max(input.naturalWidth,input.naturalHeight));
+ return [Math.max(1,Math.round(input.naturalWidth*scale)),Math.max(1,Math.round(input.naturalHeight*scale))];
+}
+function showExportSize(){
+ if(!image)return;
+ const [width,height]=exportDimensions(image,+byId('resolution').value);
+ byId('export-size').textContent=width+' × '+height+' px';
+}
+byId('resolution').addEventListener('change',showExportSize);
+function raster(limit, input=image,multiplier=1){
+ const [width,height]=exportDimensions(input,multiplier,limit);
+ canvas.width=width;
+ canvas.height=height;
  sourceCtx.imageSmoothingQuality='high';
  sourceCtx.drawImage(input,0,0,canvas.width,canvas.height);
  return sourceCtx.getImageData(0,0,canvas.width,canvas.height);
 }
-function process(source,options){
+function adjustments(){
+ return Object.fromEntries(['exposure','shadows','whites','blacks','highlights','luminance','sharpness']
+  .map(id=>[id,+byId(id).value/100]));
+}
+function process(source,options,tone){
  const result=sourceCtx.createImageData(source.width,source.height);
- paintAirbrush(result.data,source.data,source.width,Math.max(source.width,source.height)/1000,options);
+ const unit=Math.max(source.width,source.height)/1000;
+ paintAirbrush(result.data,source.data,source.width,unit,options);
+ adjustImage(result.data,source.width,unit,tone);
  return result;
 }
 function compare(){
@@ -98,13 +131,15 @@ function schedule(){
  cancelAnimationFrame(frame);
  frame=requestAnimationFrame(()=>{
   if(!original)return;
-  processed=process(original,settings());
+  processed=process(original,settings(),adjustments());
   compare();
  });
 }
 for(const input of document.querySelectorAll('fieldset input')){
  const output=input.parentElement.querySelector('output');
- const update=()=>{if(output)output.value=input.value+'%'};
+ const update=()=>{
+  if(output)output.value=input.id==='exposure'?(+input.value/100).toFixed(2)+' EV':input.value+'%';
+ };
  update();
  input.addEventListener('input',()=>{
   update();
@@ -133,6 +168,7 @@ async function load(file){
   byId('image-name').hidden=false;
   byId('choose').textContent='Replace image';
   status.textContent='';
+  showExportSize();
   setView(false);
   schedule();
  }catch{
@@ -154,10 +190,10 @@ save.addEventListener('click',async()=>{
  exporting=save.disabled=true;
  status.textContent='Preparing PNG…';
  save.textContent='Saving…';
- const request=revision,name=filename,options=settings(),input=image;
+ const request=revision,name=filename,options=settings(),input=image,tone=adjustments(),multiplier=+byId('resolution').value;
  try{
   await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
-  const result=process(raster(4096,input),options);
+  const result=process(raster(4096,input,multiplier),options,tone);
   sourceCtx.putImageData(result,0,0);
   const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!png)throw Error('PNG encoding failed.');
