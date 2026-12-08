@@ -15,7 +15,7 @@ export default function ChromeTypePage() {
       </header>
       <iframe
         title="Chrome Type editor"
-        src="/experiments/chrome-type/index.html"
+        src="/experiments/chrome-type-editor/index.html"
         style={{ width: "100%", height: "calc(100svh - 52px)", border: 0, background: "#171916" }}
       />
     </main>
