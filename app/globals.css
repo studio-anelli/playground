@@ -1707,10 +1707,10 @@ body:has(.home-shell), body:has(.terminal-shell) { background: var(--site-ground
   .site-appearance-controls button { min-width: 28px; padding-inline: 3px; }
 }
 
-/* Keep the title alignment and reserve the rightmost quarter for open space. */
+/* Fit the Colophon to the desktop guides. */
 @media (min-width: 901px) {
   .colophon-document {
-    margin-left: max(64px, calc((100% - 940px) / 2 + 64px));
+    margin-left: calc(3.5vw - 28px);
     margin-right: 23%;
     width: auto;
     padding-left: 0;
