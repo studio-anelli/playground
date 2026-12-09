@@ -1707,11 +1707,11 @@ body:has(.home-shell), body:has(.terminal-shell) { background: var(--site-ground
   .site-appearance-controls button { min-width: 28px; padding-inline: 3px; }
 }
 
-/* Extend from the established title edge to the right page margin. */
+/* Keep the title alignment and reserve the rightmost quarter for open space. */
 @media (min-width: 901px) {
   .colophon-document {
     margin-left: max(64px, calc((100% - 940px) / 2 + 64px));
-    margin-right: 0;
+    margin-right: 23%;
     width: auto;
     padding-left: 0;
     align-self: stretch;
