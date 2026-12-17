@@ -292,6 +292,51 @@ function ControlCaption({ label }: { label: string }) {
 
 const tabs = ["Type","Waves","Sampling","Vertex","Motion","Feedback"] as const;
 type RackTab = typeof tabs[number];
+const destinationLabels: Record<Target, [string,string]> = {
+  fontSize: ["Type 1", "Size"],
+  weight: ["Type 1", "Weight"],
+  tracking: ["Type 1", "Tracking"],
+  lineHeight: ["Type 1", "Line height"],
+  textAlignMode: ["Type 1", "Alignment"],
+  kerningMode: ["Type 1", "Kerning"],
+  secondSize: ["Type 2", "Size"],
+  secondWeight: ["Type 2", "Weight"],
+  secondTracking: ["Type 2", "Tracking"],
+  secondLineHeight: ["Type 2", "Line height"],
+  secondX: ["Type 2", "Position X"],
+  secondY: ["Type 2", "Position Y"],
+  secondRotation: ["Type 2", "Rotation"],
+  step: ["Sampling", "Step"],
+  threshold: ["Sampling", "Threshold"],
+  samplingAxes: ["Sampling", "Axes"],
+  samplingThicknessX: ["Sampling", "Thickness X"],
+  samplingThicknessY: ["Sampling", "Thickness Y"],
+  stripSpacing: ["Sampling", "Strip spacing"],
+  jitter: ["Sampling", "Jitter"],
+  opacity: ["Sampling", "Opacity"],
+  vertexSource: ["Vertex", "Shape"],
+  vertexSpacing: ["Vertex", "Spacing"],
+  vertexSize: ["Vertex", "Size"],
+  vertexMix: ["Vertex", "Mix"],
+  vertexScatter: ["Vertex", "Scatter"],
+  lineLength: ["Vertex", "Line length"],
+  motionBlend: ["Motion", "Blend"],
+  motionMode: ["Motion", "Repeat mode"],
+  positionX: ["Motion", "Position X"],
+  positionY: ["Motion", "Position Y"],
+  repeatScale: ["Motion", "Scale"],
+  repeatAngle: ["Motion", "Angle"],
+  repeatCount: ["Motion", "Count"],
+  repeatColumns: ["Motion", "Columns"],
+  repeatRows: ["Motion", "Rows"],
+  repeatSpacingX: ["Motion", "Spacing X"],
+  repeatSpacingY: ["Motion", "Spacing Y"],
+  feedbackTimingMode: ["Feedback", "Timing"],
+  feedbackBlendMode: ["Feedback", "Blend"],
+  feedbackAmount: ["Feedback", "Input / amount"],
+  feedbackRefresh: ["Feedback", "Refresh"],
+};
+const orderedTargets = Object.keys(destinationLabels) as Target[];
 function targetTab(key:Target):RackTab {
   if (/^(feedback)/.test(key)) return "Feedback";
   if (/^(position|repeat|motion)/.test(key)) return "Motion";
@@ -1195,7 +1240,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     const spec = specs.find(s => s[0] === key);
     return spec ? routeLabels[spec[5]] + " / " + spec[1].split(" ·")[0] : key.replace(/^second/, "Type 2").replace(/([A-Z])/g," $1");
   };
-  const visibleTargets = modulationTargets.filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
+  const visibleTargets = (beta ? orderedTargets : modulationTargets).filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
   const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
   const patchInput = (key: Target, label: string, content: ReactNode) => <div aria-label={label} role="group" className="kp-control kp-extra-control" data-target={key} key={key}>
     {modMark(key)}
@@ -1381,11 +1426,14 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
           </div>}
           <div className="kp-matrix" style={{gridTemplateColumns:"minmax(0,1fr) repeat("+bank.length+", 40px)"}}>
             <b>DESTINATION</b>{bank.map(i => <b key={i} title={sourceNames[i]} style={{color:colors[i]}}>{shortNames[i]}</b>)}
-            {visibleTargets.map(key => {
-              const name = targetTitle(key);
+            {visibleTargets.map((key,index) => {
+              const [section,label] = destinationLabels[key];
+              const startsGroup = beta && (index === 0 || destinationLabels[visibleTargets[index-1]][0] !== section);
+              const name = beta ? section+" / "+label : targetTitle(key);
               const active = patches.find(p => p.target === key && p.id === editCell && bank.includes(p.wave));
               return <div className="kp-matrix-row" key={key}>
-                <span>{name}</span>
+                {startsGroup && <h3 className="b2-group">{section}</h3>}
+                <span>{beta ? label : name}</span>
                 {bank.map(wave => {
                   const p = patches.find(item => item.target === key && item.wave === wave);
                   return <button key={wave} aria-label={sourceNames[wave]+" to "+name+(p ? " "+p.amount+"%" : " add")} aria-expanded={!!p && p.id === editCell} disabled={!p && patches.length >= 100}

@@ -75,3 +75,7 @@
 .kp-b2 .b2-shapes label:has(:focus-visible){outline:2px solid #fff;outline-offset:1px}
 .kp-b2 .b2-shapes input[type=radio]{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
 .kp-b2 .b2-shapes svg{width:72%;max-width:29px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+
+.kp-b2 .kp-matrix .b2-group{grid-column:1/-1;margin:10px 0 2px;padding:7px 6px;background:#343431;border-top:1px solid #53534e;color:#eeeae1;text-transform:uppercase;letter-spacing:.09em;font:700 10px/1.2 Arial,sans-serif}
+.kp-b2 .kp-matrix-row>span{padding-left:6px;font-size:10px;color:#d4d2cb}
+.kp-b2 .kp-matrix-row:hover>span{color:white;background:#2c2c29}
