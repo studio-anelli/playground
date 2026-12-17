@@ -52,7 +52,7 @@ export async function prepareLayerImage(file: File) {
       reader.onerror = () => reject(new Error("Could not read image."));
       reader.readAsDataURL(blob);
     });
-    return { data, converted: blob !== source };
+    return { data, converted: blob !== source, image: blob === source ? photo : await decodeLayerImage(data) };
   } finally {
     URL.revokeObjectURL(url);
     canvas.width = canvas.height = 0;
