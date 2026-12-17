@@ -456,3 +456,35 @@
 .kp .kp-knob-drag-label{cursor:ns-resize!important;touch-action:none;user-select:none;-webkit-user-select:none;transition:color .12s ease}
 .kp .kp-knob-drag-label:hover{color:#fff!important}
 .kp .kp-knob-control:has(.kp-knob-wrap.is-dragging)>.kp-knob-drag-label{color:#b5ccff!important}
+
+/* Left routing and modulation panel */
+.kp .kp-left-bay{position:absolute;z-index:6;left:12px;top:50px;width:min(302px,calc(100% - 24px));max-height:calc(100% - 65px);display:flex;flex-direction:column;background:#1b1b19;color:#eeeae1;border:1px solid #494844;box-shadow:0 6px 20px #0003;font:10px/1.3 Arial,sans-serif}
+.kp-left-bay .kp-bay-scroll{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 10px 8px;scrollbar-color:#605e57 transparent}
+.kp .kp-left-bay button,.kp .kp-left-bay select{cursor:pointer;font:inherit;min-width:0;padding:4px 5px;background:#30302e;color:inherit;border:0;border-radius:2px}
+.kp .kp-left-bay button:hover,.kp .kp-left-bay summary:hover{color:white;background:#434340}
+.kp .kp-left-bay button:disabled{opacity:.42;cursor:default}
+.kp .kp-left-bay button:is([aria-pressed=true],[aria-selected=true]){background:#eeeae1;color:#171715}
+.kp .kp-left-bay .kp-bay-toggle{display:flex;justify-content:space-between;align-items:center;padding:10px;font-weight:700;letter-spacing:.06em}
+.kp-bay-toggle span{font-weight:400;font-variant-numeric:tabular-nums}
+.kp-left-bay summary{cursor:pointer;font-weight:700;letter-spacing:.06em;padding:9px 0}
+.kp-bay-scroll>details+details{border-top:1px solid #494844;margin-top:5px}
+.kp-left-bay .kp-chain{padding-top:0}
+.kp-left-bay .kp-chain>b{display:none}
+.kp-route-row{display:grid;grid-template-columns:58px repeat(2,minmax(0,1fr));align-items:center;gap:4px;margin-bottom:4px}
+.kp-bank{display:flex;gap:3px;margin-bottom:6px}
+.kp-bank button:last-child{margin-left:auto}
+.kp-matrix{display:grid;gap:2px;align-items:stretch;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.kp-matrix>b{background:#1b1b19;position:sticky;top:0;z-index:1;text-align:center;padding:6px 0}
+.kp-matrix>b:first-child{text-align:left}
+.kp-matrix-row{display:contents}
+.kp-matrix-row>span{display:flex;align-items:center;overflow-wrap:anywhere;padding:4px 1px;border-bottom:1px solid #323230;text-transform:uppercase;font-size:9px}
+.kp .kp-matrix-row>button{padding:0;min-height:25px;font-weight:600;background:#292927;color:#99968e}
+.kp .kp-matrix-row>button[aria-expanded=true]{outline:1px solid white;outline-offset:-2px}
+.kp-mod-edit{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 42px 28px;align-items:center;gap:6px;padding:5px 0}
+.kp .kp-mod-edit input{width:100%;min-width:0;appearance:auto;cursor:ew-resize}
+.kp-mod-edit output{text-align:right}
+.kp .kp-control[data-target]{position:relative}
+.kp-mod-indicator{position:absolute;top:3px;left:50%;transform:translateX(-50%);display:flex;gap:2px;pointer-events:none}
+.kp-mod-indicator i{background:currentColor;width:5px;height:5px;border-radius:50%}
+@media(pointer:coarse){.kp .kp-matrix-row>button{min-height:34px}}
+@media(max-width:760px){.kp .kp-left-bay{left:6px;max-height:calc(100% - 175px)}}
