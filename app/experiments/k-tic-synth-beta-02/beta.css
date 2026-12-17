@@ -66,3 +66,12 @@
   .kp-b2 .kp-rack :is(select,input,textarea){min-width:0;max-width:100%}
   .kp-b2 .kp-asset-tools{flex-wrap:wrap}
 }
+
+.kp-b2 .b2-shapes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+.kp-b2 .b2-shapes label{position:relative;display:grid;place-items:center;min-height:36px;border-radius:3px;background:#30302e;color:#cccac1;cursor:pointer}
+.kp-b2 .b2-shapes label:hover{background:#454542;color:#fff}
+.kp-b2 .b2-shapes label:has(:checked){background:var(--wave);color:#141414}
+.kp-b2 .kp-wave:first-of-type .b2-shapes label:has(:checked),.kp-b2 #kp-wave-body-0 .b2-shapes label:has(:checked){color:white}
+.kp-b2 .b2-shapes label:has(:focus-visible){outline:2px solid #fff;outline-offset:1px}
+.kp-b2 .b2-shapes input[type=radio]{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.kp-b2 .b2-shapes svg{width:72%;max-width:29px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
