@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { SquareArrowRightEnter, Grid3X3, Settings2, SlidersHorizontal, SlidersVertical, Link as LinkIcon, BookType, Blend, Shuffle, MoveHorizontal, MoveVertical, Scaling, BetweenHorizontalStart, BetweenVerticalStart, RotateCw, Copy, Columns3, Rows3 } from "lucide-react";
+import { Grid3X3, Settings2, SlidersHorizontal, SlidersVertical, Link as LinkIcon, BookType, Blend, Shuffle, MoveHorizontal, MoveVertical, Scaling, BetweenHorizontalStart, BetweenVerticalStart, RotateCw, Copy, Columns3, Rows3 } from "lucide-react";
 import { fitCanvas, outputDimensions, type CanvasFormat } from "./kinetic-output";
 import { renderVideo } from "./kinetic-video-render";
 import { recordCanvas } from "./kinetic-recording";
@@ -247,7 +247,7 @@ export function parsePreset(value: unknown): SynthState {
   const waves = array(s.waves, 3).map(item => { const w = object(item); return { on: bool(w.on), shape: choice(w.shape, shapes), rate: num(w.rate, .1, 6), amp: num(w.amp, 0, 1), speed: num(w.speed, 0, 3), direction: num(w.direction, 0, 1), phase: num(w.phase, 0, 1), timing: w.timing === undefined ? "free" as const : choice(w.timing, ["free", "sync"] as const), division: w.division === undefined ? "1/4" as const : choice(w.division === "4/4" ? "1" : w.division, waveDivisions), noiseMode: w.noiseMode === undefined ? "random" as const : choice(w.noiseMode, ["cycle", "random"] as const), noiseRange: w.noiseRange === undefined ? 1 : num(w.noiseRange, 1, 12), noiseOutput: w.noiseOutput === undefined ? "full" as const : choice(w.noiseOutput, ["full", "positive", "negative"] as const) }; });
   if (waves.length !== 3) throw new Error("The preset must contain three waves.");
   const patches = array(s.patches, 100).map((item, i) => { const p = object(item); const wave = num(p.wave, 0, 6); if (!Number.isInteger(wave)) throw new Error("Invalid modulation source."); return { id: `import-${i}`, wave, target: choice(p.target, modulationTargets), amount: num(p.amount, -100, 100) }; });
-  if (new Set(patches.map(p => `${p.wave}-${p.target}`)).size !== patches.length) throw new Error("Duplicate modulation cable.");
+  if (new Set(patches.map(p => `${p.wave}-${p.target}`)).size !== patches.length) throw new Error("Duplicate modulation assignment.");
   const videoPatches = array(s.videoPatches, 10).map(item => { const p = object(item); return { source: choice(p.source, ["typography", "typography2", "sampling", "grid", "vertex", "feedback"] as const), target: choice(p.target, ["sampling", "grid", "vertex", "feedback", "canvas"] as const) }; });
   for (const target of ["sampling", "grid", "vertex", "feedback", "canvas"]) {
     const inputs = videoPatches.filter(p => p.target === target);
@@ -462,30 +462,30 @@ export default function KineticPatchSynth() {
   const [modes, setModes] = useState({ sampling: false, grid: false, vertex: true, feedback: false });
   const chainDrag = useRef<VideoModule | null>(null);
   const [videoPatches, setVideoPatches] = useState<VideoPatch[]>(videoDefaults);
-  const [selectedVideo, setSelectedVideo] = useState<VideoSource | null>(null);
-  const [videoDrag, setVideoDrag] = useState<(XY & { source: VideoSource }) | null>(null);
-  const videoDragRef = useRef<VideoSource | null>(null);
-  const videoDragStart = useRef<XY | null>(null);
-  useEffect(() => {
-    if (!secondType.on) {
-      setSelectedVideo(source => source === "typography2" ? null : source);
-      if (videoDragRef.current === "typography2") { videoDragRef.current = null; videoDragStart.current = null; setVideoDrag(null); }
-    }
-  }, [secondType.on]);
+
+
+
+
+
+
+
+
+
+
   const [patches, setPatches] = useState<Patch[]>(dreamPatches);
   const [text, setText] = useState("dream"), [font, setFont] = useState("system-ui, sans-serif"), [vertex, setVertex] = useState("dot");
-  const [selected, setSelected] = useState<number | null>(null), [drag, setDrag] = useState<(XY & { wave: number }) | null>(null);
-  const [positions, setPositions] = useState<Record<string, XY>>({});
+
+
   const [paused, setPaused] = useState(false), [bg, setBg] = useState("#000000"), [ink, setInk] = useState("#000000");
   const [bicolour, setBicolour] = useState(true), [ink2, setInk2] = useState("#ffffff");
-  const canvas = useRef<HTMLCanvasElement>(null), panel = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [bayCollapsed, setBayCollapsed] = useState(false);
-  const [bayPosition, setBayPosition] = useState<XY | null>(null);
-  const bayDrag = useRef<XY | null>(null);
-  const bay = useRef<HTMLElement>(null);
-  const dragMoved = useRef(false);
-  const dragRef = useRef<(XY & { wave: number }) | null>(null);
-  const sockets = useRef<Record<string, HTMLButtonElement | null>>({});
+
+
+
+
+
+
   const live = useRef({ customFonts, vertexSVG, imageLayers, type1On, type1Transform, secondType, stripSpacing, vertexSpacing, vertexScatter, glyphOrigins, samplingThicknessLinked, samplingThicknessUnit: "em" as const, vertexSizeUnit: "em" as const, samplingThicknessX, samplingThicknessY, textAlign, lineHeight, kerning, bpm, waves, values, manual, modes, patches, text, font, vertex, repeatMode, samplingMode, glyphPattern, paused, bg, ink, bicolour, ink2, feedbackBlend, repeatBlend, feedbackTiming, feedbackDivision, videoPatches });
   const renderSnapshot = useRef<{ state: typeof live.current; width: number; height: number; displayWidth: number } | null>(null);
   useEffect(() => { live.current = { customFonts, vertexSVG, imageLayers, type1On, type1Transform, secondType, stripSpacing, vertexSpacing, vertexScatter, glyphOrigins, samplingThicknessLinked, samplingThicknessUnit: "em" as const, vertexSizeUnit: "em" as const, samplingThicknessX, samplingThicknessY, textAlign, lineHeight, kerning, bpm, waves, values, manual, modes, patches, text, font, vertex, repeatMode, samplingMode, glyphPattern, paused, bg, ink, bicolour, ink2, feedbackBlend, repeatBlend, feedbackTiming, feedbackDivision, videoPatches }; }, [customFonts, vertexSVG, imageLayers, type1On, type1Transform, secondType, stripSpacing, vertexSpacing, vertexScatter, glyphOrigins, samplingThicknessLinked, samplingThicknessX, samplingThicknessY, textAlign, lineHeight, kerning, bpm, waves, values, manual, modes, patches, text, font, vertex, repeatMode, samplingMode, glyphPattern, paused, bg, ink, bicolour, ink2, feedbackBlend, repeatBlend, feedbackTiming, feedbackDivision, videoPatches]);
@@ -514,7 +514,7 @@ export default function KineticPatchSynth() {
     restoring.current = true;
     setBpm(state.bpm); setWaves(state.waves); setValues(state.values); setManual(state.manual); setModes(state.modes); setPatches(state.patches); setVideoPatches(state.videoPatches);
     setCustomFonts(state.customFonts); setVertexSVG(state.vertexSVG); setImageLayers(state.imageLayers); setType1On(state.type1On); setType1Transform(state.type1Transform); setSecondType(state.secondType); setStripSpacing(state.stripSpacing); setVertexSpacing(state.vertexSpacing); setVertexScatter(state.vertexScatter); setGlyphOrigins(state.glyphOrigins); setSamplingThicknessLinked(state.samplingThicknessLinked); setSamplingThicknessX(state.samplingThicknessX); setSamplingThicknessY(state.samplingThicknessY); setText(state.text); setTextAlign(state.textAlign); setLineHeight(state.lineHeight); setKerning(state.kerning); setFont(state.font); setVertex(state.vertex); setRepeatMode(state.repeatMode); setSamplingMode(state.samplingMode); setGlyphPattern(state.glyphPattern); setPaused(state.paused); setBg(state.bg); setInk(state.ink); setBicolour(state.bicolour); setInk2(state.ink2); setFeedbackBlend(state.feedbackBlend); setRepeatBlend(state.repeatBlend); setFeedbackTiming(state.feedbackTiming); setFeedbackDivision(state.feedbackDivision);
-    setSelected(null); setSelectedVideo(null); setDrag(null); setVideoDrag(null); dragRef.current = null; videoDragRef.current = null;
+
     setCanUndo(undoStack.current.length > 0);
   }, []);
   const redo = useCallback(() => {
@@ -523,7 +523,7 @@ export default function KineticPatchSynth() {
     restoring.current=true;
     setBpm(state.bpm); setWaves(state.waves); setValues(state.values); setManual(state.manual); setModes(state.modes); setPatches(state.patches); setVideoPatches(state.videoPatches);
     setCustomFonts(state.customFonts); setVertexSVG(state.vertexSVG); setImageLayers(state.imageLayers); setType1On(state.type1On); setType1Transform(state.type1Transform); setSecondType(state.secondType); setStripSpacing(state.stripSpacing); setVertexSpacing(state.vertexSpacing); setVertexScatter(state.vertexScatter); setGlyphOrigins(state.glyphOrigins); setSamplingThicknessLinked(state.samplingThicknessLinked); setSamplingThicknessX(state.samplingThicknessX); setSamplingThicknessY(state.samplingThicknessY); setText(state.text); setTextAlign(state.textAlign); setLineHeight(state.lineHeight); setKerning(state.kerning); setFont(state.font); setVertex(state.vertex); setRepeatMode(state.repeatMode); setSamplingMode(state.samplingMode); setGlyphPattern(state.glyphPattern); setPaused(state.paused); setBg(state.bg); setInk(state.ink); setBicolour(state.bicolour); setInk2(state.ink2); setFeedbackBlend(state.feedbackBlend); setRepeatBlend(state.repeatBlend); setFeedbackTiming(state.feedbackTiming); setFeedbackDivision(state.feedbackDivision);
-    setSelected(null); setSelectedVideo(null); setDrag(null); setVideoDrag(null); dragRef.current = null; videoDragRef.current = null;
+
     setCanUndo(true);setCanRedo(redoStack.current.length>0);
   },[]);
   useEffect(() => {
@@ -542,20 +542,20 @@ export default function KineticPatchSynth() {
     };
     window.addEventListener("keydown", shortcut); return () => window.removeEventListener("keydown", shortcut);
   }, [undo,redo,timelineOpen]);
-  useEffect(() => {
-    const measure = () => {
-      if (!panel.current) return;
-      const box = panel.current.getBoundingClientRect(), next: Record<string, XY> = {};
-      for (const [key, el] of Object.entries(sockets.current)) if (el && el.getClientRects().length) { const r = el.getBoundingClientRect(); next[key] = { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top }; }
-      setPositions(current => Object.keys(current).length === Object.keys(next).length && Object.keys(next).every(key => current[key]?.x === next[key].x && current[key]?.y === next[key].y) ? current : next);
-    };
-    let measurementFrame = 0;
-    const scheduleMeasure = () => { if (!measurementFrame) measurementFrame = requestAnimationFrame(() => { measurementFrame = 0; measure(); }); };
-    const observer = new ResizeObserver(scheduleMeasure); if (panel.current) { observer.observe(panel.current); panel.current.querySelectorAll(".kp-module,.kp-wave").forEach(el => observer.observe(el)); }
-    const rack = panel.current; rack?.addEventListener("scroll", scheduleMeasure, true);
-    measure(); window.addEventListener("resize", scheduleMeasure);
-    return () => { observer.disconnect(); cancelAnimationFrame(measurementFrame); rack?.removeEventListener("scroll", scheduleMeasure, true); window.removeEventListener("resize", scheduleMeasure); };
-  }, [typeTab, type1On, secondType.on, samplingMode, vertex, repeatMode, feedbackTiming]);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   useEffect(() => {
     let raf = 0, previous = 0, lastFrame = -Infinity, feedbackWasOn = false, cacheKey = "", lastRebuild = -100;
     const moduleSignals = [0, 0, 0];
@@ -1142,7 +1142,7 @@ export default function KineticPatchSynth() {
   const applyPreset = (state: SynthState) => {
       setBpm(state.bpm); setWaves(state.waves); setValues(state.values); setManual(state.manual); setModes(state.modes); setPatches(state.patches); setVideoPatches(state.videoPatches);
       setCustomFonts(state.customFonts); setVertexSVG(state.vertexSVG); setImageLayers(state.imageLayers); setType1On(state.type1On); setType1Transform(state.type1Transform); setSecondType(state.secondType); setStripSpacing(state.stripSpacing); setVertexSpacing(state.vertexSpacing); setVertexScatter(state.vertexScatter); setGlyphOrigins(state.glyphOrigins); setSamplingThicknessLinked(state.samplingThicknessLinked); setSamplingThicknessX(state.samplingThicknessX); setSamplingThicknessY(state.samplingThicknessY); setText(state.text); setTextAlign(state.textAlign); setLineHeight(state.lineHeight); setKerning(state.kerning); setFont(state.font); setVertex(state.vertex); setRepeatMode(state.repeatMode); setSamplingMode(state.samplingMode); setGlyphPattern(state.glyphPattern); setPaused(state.paused); setBg(state.bg); setInk(state.ink); setBicolour(state.bicolour); setInk2(state.ink2); setFeedbackBlend(state.feedbackBlend); setRepeatBlend(state.repeatBlend); setFeedbackTiming(state.feedbackTiming); setFeedbackDivision(state.feedbackDivision);
-      setSelected(null); setSelectedVideo(null); setDrag(null); setVideoDrag(null); dragRef.current = null; videoDragRef.current = null;
+
   };
   const restorePresetTimeline = (preset: TimelineData) => {
     const hasKeys = preset.tracks.some(track => track.frames.length > 0);
@@ -1197,7 +1197,7 @@ export default function KineticPatchSynth() {
     } catch (error) { setPresetMessage(error instanceof Error ? error.message : "Could not import this preset."); }
   };
   const changeWave = (i: number, change: Partial<Wave>) => setWaves(all => all.map((w, n) => n === i ? { ...w, ...change } : w));
-  const connect = (wave: number, target: Target) => { setPatches(all => all.some(p => p.wave === wave && p.target === target) ? all : [...all, { id: `${wave}-${target}`, wave, target, amount: 50 }]); setSelected(null); setDrag(null); };
+  const connect = (wave: number, target: Target) => { setPatches(all => all.some(p => p.wave === wave && p.target === target) ? all : [...all, { id: `${wave}-${target}`, wave, target, amount: 50 }]);  };
   const [chainTab,setChainTab]=useState<"typography"|"typography2">("typography");
   const [chainError,setChainError]=useState("");
   const sourceChains={
@@ -1209,7 +1209,7 @@ export default function KineticPatchSynth() {
     try {
       setVideoPatches(writeSourceVideoChain(videoPatches,chainTab,chain));
       setChainError("");
-      setSelectedVideo(null);setVideoDrag(null);videoDragRef.current=null;
+
     }catch(error){setChainError(error instanceof Error?error.message:"Invalid chain.");}
   };
   const moveChain=(module:VideoModule,direction:number)=>{
@@ -1221,10 +1221,10 @@ export default function KineticPatchSynth() {
     <div className="kp-chain-tabs" role="tablist" aria-label="Video chain typography sources">
       {(["typography","typography2"] as const).map((source,index)=><button key={source} role="tab" aria-selected={chainTab===source} onClick={()=>{setChainTab(source);setChainError("");}}>TYPE {index+1} CHAIN</button>)}
     </div>
-    <small className="kp-chain-hint">Drag a row or use ↑ ↓ to reorder · changes update the live video cables</small>
+    <small className="kp-chain-hint">Drag or use ↑ ↓ to reorder</small>
     {chainError&&<p role="alert" className="kp-chain-error">{chainError}</p>}
     {videoChain===null?<div className="kp-chain-repair">
-      <span>This route uses custom or branching cables. Disconnect those cables on the patch bay before editing the ordered chain, so they are not lost.</span>
+      <span>Edit branching routes in Connections below.</span>
     </div>:<>
       <div className="kp-chain-start">TYPE {chainTab==="typography"?"1":"2"} {videoPatches.some(p=>p.source===chainTab)?"· CONNECTED":"· NOT CONNECTED"}</div>
       {!videoPatches.some(p=>p.source===chainTab)&&<button className="kp-chain-connect" onClick={()=>setVideoChain(videoChain)}>CONNECT TYPE {chainTab==="typography"?"1":"2"} → CANVAS</button>}
@@ -1244,34 +1244,51 @@ export default function KineticPatchSynth() {
         <option value="" disabled>+ ADD MODULE</option>
         {videoModules.filter(m=>!videoChain.includes(m)).map(m=><option key={m} value={m}>{m==="grid"?"MOTION":m.toUpperCase()}</option>)}
       </select>}
-      <small className="kp-chain-hint">Shared modules can be used by both types. Reordering updates the actual video cables; incompatible loops are rejected.</small>
+      <small className="kp-chain-hint">Both types can share modules.</small>
     </>}
   </section>;
-  const connectVideo = (source: VideoSource, target: VideoTarget) => { setVideoPatches(all => connectVideoPatch(all, source, target)); setSelectedVideo(null); setVideoDrag(null); videoDragRef.current = null; videoDragStart.current = null; };
-  const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}><button ref={el => { sockets.current[key] = el; }} data-target={key} className={`kp-socket ${patches.some(p => p.target === key) ? "patched" : ""}`} aria-label={`Patch input ${group} ${label}`} onClick={() => { if (selected !== null) connect(selected, key); else setPatches(all => all.filter(p => p.target !== key)); }} /><div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
-  const patchInput = (key: Target, label: string, content: ReactNode) => <div className="kp-control kp-extra-control" data-target={key} key={key}>
-    <button ref={el => { sockets.current[key] = el; }} data-target={key} className={`kp-socket ${patches.some(p => p.target === key) ? "patched" : ""}`} aria-label={`Patch input ${label}`} title="Plug a modulation source · click to disconnect" onClick={() => { if (selected !== null) connect(selected, key); else setPatches(all => all.filter(p => p.target !== key)); }} />
+  const [effectsBank, setEffectsBank] = useState(false);
+  const [assignedOnly, setAssignedOnly] = useState(false);
+  const [editCell, setEditCell] = useState("");
+  const bank = effectsBank ? [3,4,5,6] : [0,1,2];
+  const shortNames = ["W1","W2","W3","FB","SMP","MOT","VTX"];
+  const routeLabels = { typography:"Type 1", typography2:"Type 2", sampling:"Sampling", grid:"Motion", vertex:"Vertex", feedback:"Feedback", canvas:"Canvas" };
+  const modMark = (key: Target) => {
+    const links = patches.filter(p => p.target === key);
+    if (!links.length) return null;
+    return <span className="kp-mod-indicator" title={links.map(p => sourceNames[p.wave] + " " + p.amount + "%").join(", ")}>
+      {links.map(p => <i key={p.id} style={{background:colors[p.wave]}} />)}
+    </span>;
+  };
+  const targetTitle = (key: Target) => {
+    const spec = specs.find(s => s[0] === key);
+    return spec ? routeLabels[spec[5]] + " / " + spec[1].split(" ·")[0] : key.replace(/^second/, "Type 2").replace(/([A-Z])/g," $1");
+  };
+  const visibleTargets = modulationTargets.filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
+  const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
+  const patchInput = (key: Target, label: string, content: ReactNode) => <div aria-label={label} role="group" className="kp-control kp-extra-control" data-target={key} key={key}>
+    {modMark(key)}
     {content}
   </div>;
   const manualKnob = ([key, label, min, max, step, group]: (typeof manualSpecs)[number]) => patchInput(key, `${group} ${label}`, <div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={manual[key]} onChange={next => setManual(v => ({ ...v, [key]: next }))} /></div>);
 
-  const videoPorts = (node: VideoSource | "canvas") => <div className="kp-video-ports">{node !== "typography" && node !== "typography2" && <label><span className="kp-port-icon" data-tooltip="Video input"><SquareArrowRightEnter size={16} strokeWidth={1.5} aria-hidden="true" /><span className="kp-sr-only">Video input</span></span><button className="kp-socket kp-video-socket" data-video-target={node} title={"Connect up to two outputs · click to unplug"} aria-label={`Video input ${node}`} ref={el => { sockets.current[`video-in-${node}`] = el; }} onClick={() => { if (selectedVideo) connectVideo(selectedVideo, node); else setVideoPatches(all => all.filter(p => p.target !== node)); }} /></label>}{node !== "canvas" && <label><span className="kp-port-icon kp-port-output" data-tooltip="Video output"><SquareArrowRightEnter size={16} strokeWidth={1.5} aria-hidden="true" /><span className="kp-sr-only">Video output</span></span><button className={`kp-socket kp-video-socket ${selectedVideo === node ? "selected" : ""}`} data-video-source={node} title="Drag to connect · right-click to unplug" aria-label={`Video output ${node}`} ref={el => { sockets.current[`video-out-${node}`] = el; }} onClick={() => { if (!dragMoved.current) { setSelected(null); setSelectedVideo(selectedVideo === node ? null : node); } }} onPointerDown={e => { if (e.button !== 0) return; dragMoved.current = false; videoDragStart.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); const r = panel.current!.getBoundingClientRect(); videoDragRef.current = node; setVideoDrag({ source: node, x: e.clientX - r.left, y: e.clientY - r.top }); }} /></label>}</div>;
-  const finishDrag = (e: PointerEvent) => {
-    if (videoDragRef.current) { const source = videoDragRef.current; videoDragRef.current = null; videoDragStart.current = null; const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-video-target]"); const target = hit?.dataset.videoTarget as VideoTarget | undefined; if (target) connectVideo(source, target); else setVideoDrag(null); return; }
-    const active = dragRef.current;
-    if (!active) return;
-    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-target]");
-    let target = hit?.dataset.target as Target | undefined;
-    if (!target) for (const [key] of specs) {
-      const el = sockets.current[key]; if (!el || !el.getClientRects().length) continue;
-      const r = el.getBoundingClientRect();
-      if (Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) < 25) { target = key; break; }
-    }
-    dragRef.current = null;
-    if (target) connect(active.wave, target); else setDrag(null);
-  };
-  const outputSocket = (id: number) => <button className={`kp-socket ${selected === id ? "selected" : ""}`} data-mod-source={id} aria-label={`Patch output ${sourceNames[id].toLowerCase()}`} title="Drag to connect · right-click to unplug" style={{ borderColor: colors[id] }} ref={el => { sockets.current[`wave${id}`] = el; }} onClick={() => { if (!dragMoved.current) { setSelectedVideo(null); setSelected(selected === id ? null : id); } }} onPointerDown={e => { if (e.button !== 0) return; dragMoved.current = false; e.currentTarget.setPointerCapture(e.pointerId); const r = panel.current!.getBoundingClientRect(); dragRef.current = { wave: id, x: e.clientX - r.left, y: e.clientY - r.top }; setDrag(dragRef.current); }} />;
-  const cable = (a: XY, b: XY) => `M ${a.x} ${a.y} C ${a.x + 70} ${a.y}, ${b.x - 70} ${b.y}, ${b.x} ${b.y}`;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   const importFont = async (file: File) => {
     if (assetBusy) return; const target = fontImportTarget.current; setAssetBusy(true);
     try {
@@ -1322,28 +1339,28 @@ export default function KineticPatchSynth() {
     const next = layers.slice(); [next[from], next[to]] = [next[to], next[from]]; return next;
   });
   const imageLayerPanel = <details className="kp-image-layers"><summary>IMAGE LAYERS · {imageLayers.length}</summary><label style={{position:"relative",display:"inline-block",margin:"8px 0",padding:"5px 8px",border:"1px solid currentColor",overflow:"hidden"}}>{imageBusy ? "LOADING…" : imageLayers.length >= imageLimit ? "8 / 8 IMAGES" : "+ IMPORT IMAGE"}<input disabled={imageBusy || imageLayers.length >= imageLimit} style={{position:"absolute",inset:0,width:"100%",height:"100%",opacity:0,cursor:"pointer"}} type="file" accept="image/png,image/jpeg,image/webp,image/avif,.jpg,.jpeg,.jfif,.png,.webp,.avif,.heic,.heif" aria-label="Import image layer" onClick={e => { e.currentTarget.value = ""; }} onChange={e => { const file = e.currentTarget.files?.[0]; if (file) void importImage(file); }} /></label>{imageNotice && <div role="status">{imageNotice}</div>}{(["foreground", "background"] as const).map(placement => <div className="kp-image-stack" key={placement}><b>{placement === "foreground" ? "ABOVE SYNTH" : "BELOW SYNTH"}</b>{imageLayers.filter(l => l.placement === placement).slice().reverse().map((l, index, layers) => <div className="kp-image-row" key={l.id}><button className={activeImage?.id === l.id ? "selected" : ""} aria-pressed={activeImage?.id === l.id} onClick={() => setSelectedImage(l.id)} title={l.name}>{l.name}</button><button aria-label={`Enable image ${l.name}`} aria-pressed={l.on} onClick={() => setImageLayers(all => all.map(item => item.id === l.id ? { ...item, on: !item.on } : item))}>{l.on ? "ON" : "OFF"}</button><button aria-label={`Move ${l.name} forward`} disabled={index === 0} onClick={() => moveImage(l.id, 1)}>↑</button><button aria-label={`Move ${l.name} backward`} disabled={index === layers.length - 1} onClick={() => moveImage(l.id, -1)}>↓</button><button aria-label={`Remove image ${l.name}`} onClick={() => setImageLayers(all => all.filter(item => item.id !== l.id))}>×</button></div>)}</div>)}{activeImage && <div className="kp-image-controls"><select aria-label="Image placement" value={activeImage.placement} onChange={e => updateImage({ placement: e.target.value as ImageLayer["placement"] })}><option value="background">BELOW SYNTH</option><option value="foreground">ABOVE SYNTH</option></select><select aria-label="Image fit" value={activeImage.fit} onChange={e => updateImage({ fit: e.target.value as ImageLayer["fit"] })}><option value="cover">COVER</option><option value="contain">CONTAIN</option><option value="stretch">STRETCH</option></select><select aria-label="Image blend mode" value={activeImage.blend} onChange={e => updateImage({ blend: e.target.value as GlobalCompositeOperation })}>{blendModes.map(mode => <option key={mode} value={mode}>{mode === "source-over" ? "NORMAL" : mode === "lighter" ? "ADD" : mode.toUpperCase()}</option>)}</select><div className="kp-manual">{([["x", "Position X · %", -100, 100, .1], ["y", "Position Y · %", -100, 100, .1], ["size", "Size · %", 1, 300, .1], ["angle", "Angle · °", -180, 180, .1], ["opacity", "Opacity · %", 0, 100, .1]] as const).map(([key, label, min, max, step]) => <div className="kp-knob-control" key={key}><ControlCaption label={label} /><Knob name={`Image ${label}`} min={min} max={max} step={step} value={activeImage[key]} onChange={value => updateImage({ [key]: value })} /></div>)}</div><button onClick={() => updateImage({ x: 0, y: 0, size: 100, angle: 0, opacity: 100, fit: "cover", blend: "source-over" })}>RESET IMAGE</button></div>}</details>;
-  return <main onContextMenu={e => {
-      const socket = (e.target as Element).closest<HTMLElement>(".kp-socket"); if (!socket) return; e.preventDefault();
-      const videoSource = socket.dataset.videoSource, videoTarget = socket.dataset.videoTarget, modSource = socket.dataset.modSource, target = socket.dataset.target;
-      if (videoSource) setVideoPatches(all => all.filter(p => p.source !== videoSource));
-      if (videoTarget) setVideoPatches(all => all.filter(p => p.target !== videoTarget));
-      if (modSource !== undefined) setPatches(all => all.filter(p => p.wave !== Number(modSource)));
-      if (target) setPatches(all => all.filter(p => p.target !== target));
-      setSelected(null); setSelectedVideo(null);
-    }} className="kp" style={{ "--kp-bg": bg } as CSSProperties}>
+
+
+
+
+
+
+
+
+    return <main className="kp" style={{ "--kp-bg": bg } as CSSProperties}>
     <input ref={fontInput} hidden type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" aria-label="Import font" onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void importFont(file); }} /><input ref={svgInput} hidden type="file" accept=".svg,image/svg+xml" aria-label="Import Vertex SVG" onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void importSVG(file); }} />
     <header className="kp-header"><Link href="/" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); window.location.assign("/"); }}>← INDEX</Link><h1>K-TIC-SYNTH</h1><button aria-label="Undo last synth edit" title="Synth Undo · ⌘/Ctrl Z" disabled={!canUndo} onClick={undo}>↶ UNDO</button><button aria-label="Redo last synth edit" title="Synth Redo · ⌘/Ctrl Shift Z" disabled={!canRedo} onClick={redo}>↷ REDO</button><button onClick={() => setPaused(v => !v)}>{paused ? "▶ RUN" : "Ⅱ HOLD"}</button><button className="kp-timeline-toggle" aria-expanded={timelineOpen} aria-controls="kp-timeline-panel" onClick={()=>setTimelineOpen(v=>!v)}>{timelineOpen?"◈ CLOSE TIMELINE":"◇ TIMELINE"}</button></header>
     <section ref={stage} className={`kp-stage${nativeView ? " kp-native-view" : ""}`}><canvas ref={canvas} style={viewSize.width ? nativeView ? { width: nativeSize.width, height: nativeSize.height, position: "relative", margin: "54px 16px 16px" } : { width: previewSize.width, height: previewSize.height, position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" } : undefined} aria-label="Animated kinetic typography" /><span className="kp-caption">VISUAL SYNTHESIZER · THREE WAVE ENGINE</span></section>
     {timelineOpen && <KineticTimeline data={timeline} onChange={updateTimeline} canUndo={timelineHistory.undo} canRedo={timelineHistory.redo} onUndo={undoTimeline} onRedo={redoTimeline} position={timelineTime} onSeek={seekTimeline} playing={timelinePlaying} onPlay={toggleTimeline} options={timelineOptions} readValue={timelineCurrentValue}/>}
-    <div className="kp-controls"><div ref={panel} className="kp-rack" onPointerMove={e => { if (videoDrag && panel.current) { const r = panel.current.getBoundingClientRect(); if (videoDragStart.current && Math.hypot(e.clientX - videoDragStart.current.x, e.clientY - videoDragStart.current.y) > 3) dragMoved.current = true; setVideoDrag({ ...videoDrag, x: e.clientX - r.left, y: e.clientY - r.top }); } if (drag && panel.current) { const r = panel.current.getBoundingClientRect(); if (Math.hypot(e.clientX - r.left - drag.x, e.clientY - r.top - drag.y) > 3) dragMoved.current = true; setDrag({ ...drag, x: e.clientX - r.left, y: e.clientY - r.top }); } }} onPointerUp={finishDrag} onPointerCancel={() => { dragRef.current = null; videoDragRef.current = null; setVideoDrag(null); setDrag(null); }}>
-      <svg className="kp-cables" aria-hidden="true">{videoPatches.map(p => { const a = positions[`video-out-${p.source}`], b = positions[`video-in-${p.target}`]; return a && b ? <path key={`video-${p.source}-${p.target}`} className="kp-video-cable kp-removable-cable" onClick={e => { e.stopPropagation(); setVideoPatches(all => all.filter(item => item.target !== p.target || item.source !== p.source)); }} d={cable(a, b)} stroke="#b8b4a9" /> : null; })}{videoDrag && positions[`video-out-${videoDrag.source}`] && <path d={cable(positions[`video-out-${videoDrag.source}`], videoDrag)} stroke="#b8b4a9" strokeDasharray="4 4" />}{patches.map(p => { const a = positions[`wave${p.wave}`], b = positions[p.target]; return a && b ? <path key={p.id} className="kp-removable-cable" onClick={e => { e.stopPropagation(); setPatches(all => all.filter(item => item.id !== p.id)); }} d={cable(a, b)} stroke={colors[p.wave]} /> : null; })}{drag && positions[`wave${drag.wave}`] && <path d={cable(positions[`wave${drag.wave}`], drag)} stroke={colors[drag.wave]} strokeDasharray="4 4" />}</svg>
+    <div className="kp-controls"><div className="kp-rack">
+
       <section className="kp-waves"><section className="kp-shared-sampling" aria-label="Shared Sampling and Vertex controls"><div className="kp-shared-head"><div className="kp-title kp-icon-heading" data-tooltip="Shared Sampling / Vertex"><Grid3X3 size={16} strokeWidth={1.5} aria-hidden="true" /><span className="kp-sr-only">Shared Sampling / Vertex</span></div><button className="kp-origin-trigger" data-tooltip="Edit glyph sampling origins" aria-label="Edit glyph sampling origins" onClick={() => setOriginEditorOpen(true)}><BookType size={16} strokeWidth={1.5} aria-hidden="true" /></button></div>
-        {specs.filter(c => c[0] === "step").map(([key, label, min, max, step]) => <div className="kp-control" data-target={key} key={key}><button ref={el => { sockets.current[key] = el; }} data-target={key} className={`kp-socket ${patches.some(p => p.target === key) ? "patched" : ""}`} aria-label={`Patch input sampling ${label}`} onClick={() => { if (selected !== null) connect(selected, key); else setPatches(all => all.filter(p => p.target !== key)); }} /><div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>)}
+        {specs.filter(c => c[0] === "step").map(([key, label, min, max, step]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>)}
         {manualSpecs.filter(c => c[0] === "threshold").map(([key, label, min, max, step]) => <div className="kp-knob-control" key={key}><ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={manual[key]} onChange={next => setManual(v => ({ ...v, [key]: next }))} /></div>)}
       </section><div className="kp-title">WAVES</div>
         <div className="kp-wave-clock"><label>BPM <input aria-label="Wave tempo BPM" type="number" min={20} max={300} value={bpmDraft} onChange={e => setBpmDraft(e.target.value)} onBlur={() => { const next = Number(bpmDraft); if (bpmDraft.trim() && Number.isFinite(next)) { const tempo = clamp(next, 20, 300); setBpm(tempo); setBpmDraft(String(tempo)); } else setBpmDraft(String(bpm)); }} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label></div>
-        {waves.map((w, i) => <div key={i} className="kp-wave" style={{ "--wave": colors[i] } as CSSProperties}><div className="kp-wavehead"><b>WAVE {i + 1}</b><button aria-label={`Enable wave ${i + 1}`} aria-controls={`kp-wave-body-${i}`} aria-expanded={w.on} aria-pressed={w.on} onClick={() => changeWave(i, { on: !w.on })}>{w.on ? "ON" : "OFF"}</button><button className={`kp-socket ${selected === i ? "selected" : ""}`} data-mod-source={i} title="Drag to connect · right-click to unplug" aria-label={`Patch output wave ${i + 1}`} ref={el => { sockets.current[`wave${i}`] = el; }} onClick={() => { if (!dragMoved.current) { setSelectedVideo(null); setSelected(selected === i ? null : i); } }} onPointerDown={e => { if (e.button !== 0) return; dragMoved.current = false; e.currentTarget.setPointerCapture(e.pointerId); const r = panel.current!.getBoundingClientRect(); dragRef.current = { wave: i, x: e.clientX - r.left, y: e.clientY - r.top }; setDrag(dragRef.current); }} /></div>
-          <div id={`kp-wave-body-${i}`} className="kp-wave-body" hidden={!w.on}><div className="kp-wave-shape-field" data-tooltip={`Wave ${i + 1} · ${w.shape}`}><svg viewBox="0 0 28 18" aria-hidden="true"><path d={w.shape === "sine" ? "M2 9C6-1 8-1 14 9S22 19 26 9" : w.shape === "triangle" ? "M2 14L8 4L14 14L20 4L26 14" : w.shape === "square" ? "M2 14V4H9V14H17V4H26V14" : w.shape === "ramp" ? "M2 14L13 4V14L26 4" : "M2 9L5 3L8 14L11 7L14 12L17 2L20 15L23 6L26 9"} /></svg><select className="kp-wave-shape" aria-label={`Wave ${i + 1} shape`} value={w.shape} onChange={e => changeWave(i, { shape: e.target.value as Shape })}>{(["sine", "triangle", "square", "noise", "ramp"] as Shape[]).map(shape => <option key={shape} value={shape} aria-label={shape}>{({ sine: "∿", triangle: "△", square: "⊓", noise: "≋", ramp: "↗" } as Record<Shape, string>)[shape]}</option>)}</select></div>{w.shape === "ramp" && <small className="kp-ramp-help">Full turn: AMP 1 · Angle cable 100% · Angle 0°</small>}
+        {waves.map((w, i) => <div key={i} className="kp-wave" style={{ "--wave": colors[i] } as CSSProperties}><div className="kp-wavehead"><b>WAVE {i + 1}</b><button aria-label={`Enable wave ${i + 1}`} aria-controls={`kp-wave-body-${i}`} aria-expanded={w.on} aria-pressed={w.on} onClick={() => changeWave(i, { on: !w.on })}>{w.on ? "ON" : "OFF"}</button></div>
+          <div id={`kp-wave-body-${i}`} className="kp-wave-body" hidden={!w.on}><div className="kp-wave-shape-field" data-tooltip={`Wave ${i + 1} · ${w.shape}`}><svg viewBox="0 0 28 18" aria-hidden="true"><path d={w.shape === "sine" ? "M2 9C6-1 8-1 14 9S22 19 26 9" : w.shape === "triangle" ? "M2 14L8 4L14 14L20 4L26 14" : w.shape === "square" ? "M2 14V4H9V14H17V4H26V14" : w.shape === "ramp" ? "M2 14L13 4V14L26 4" : "M2 9L5 3L8 14L11 7L14 12L17 2L20 15L23 6L26 9"} /></svg><select className="kp-wave-shape" aria-label={`Wave ${i + 1} shape`} value={w.shape} onChange={e => changeWave(i, { shape: e.target.value as Shape })}>{(["sine", "triangle", "square", "noise", "ramp"] as Shape[]).map(shape => <option key={shape} value={shape} aria-label={shape}>{({ sine: "∿", triangle: "△", square: "⊓", noise: "≋", ramp: "↗" } as Record<Shape, string>)[shape]}</option>)}</select></div>{w.shape === "ramp" && <small className="kp-ramp-help">Full turn: AMP 1 · Angle modulation 100% · Angle 0°</small>}
           {w.shape === "noise" && <div className="kp-noise-config">
             <label>NOISE MODE<select aria-label={`Wave ${i + 1} noise mode`} value={w.noiseMode || "random"} onChange={e => changeWave(i, { noiseMode: e.target.value as "cycle" | "random" })}><option value="cycle">CYCLE · ASCENDING</option><option value="random">RANDOM · STEPPED</option></select></label>
             <label>OUTPUT<select aria-label={`Wave ${i + 1} noise output range`} value={w.noiseOutput || "full"} onChange={e => changeWave(i, { noiseOutput: e.target.value as "full" | "positive" | "negative" })}><option value="full">FULL · −N…+N</option><option value="positive">POSITIVE · 0…+N</option><option value="negative">NEGATIVE · −N…0</option></select></label>
@@ -1354,15 +1371,15 @@ export default function KineticPatchSynth() {
             ["rate", "FREQ", .1, 6, .01], ["amp", "AMP", 0, 1, .01], ["speed", "SPEED · Hz", 0, 3, .01], ["direction", "DIR · X/Y", 0, 1, .01], ["phase", "PHASE", 0, 1, .01],
           ] as const).filter(([key]) => !(key === "speed" && w.timing === "sync")).map(([key, label, min, max, step]) => <div className="kp-knob-control" key={key}><ControlCaption label={label} /><Knob name={`Wave ${i + 1} ${key}`} min={min} max={max} step={step} value={w[key]} onChange={next => changeWave(i, { [key]: next })} /></div>)}</div>
         </div></div>)}
-        <section className="kp-module kp-feedback-module"><div className="kp-modulehead"><h2>FEEDBACK</h2>{videoPorts("feedback")}<button aria-label="Enable feedback" aria-pressed={modes.feedback} onClick={() => setModes(m => ({ ...m, feedback: !m.feedback }))}>{modes.feedback ? "ON" : "OFF"}</button></div>
-          <div className="kp-feedback-output"><span>MOD OUT</span>{outputSocket(3)}</div>
+        <section className="kp-module kp-feedback-module"><div className="kp-modulehead"><h2>FEEDBACK</h2><button aria-label="Enable feedback" aria-pressed={modes.feedback} onClick={() => setModes(m => ({ ...m, feedback: !m.feedback }))}>{modes.feedback ? "ON" : "OFF"}</button></div>
+
           {patchInput("feedbackTimingMode", "feedbackTimingMode", <button aria-label="Feedback refresh timing mode" onClick={() => setFeedbackTiming(t => t === "free" ? "sync" : "free")}>{feedbackTiming === "sync" ? "SYNC · BPM" : "FREE · ms"}</button>)}
           {feedbackTiming === "sync" && <select aria-label="Feedback refresh division" value={feedbackDivision} onChange={e => setFeedbackDivision(e.target.value as WaveDivision)}>{waveDivisions.map(d => <option key={d} value={d}>{d}</option>)}</select>}
           {patchInput("feedbackBlendMode", "feedbackBlendMode", <select aria-label="Feedback blend mode" value={feedbackBlend} onChange={e => setFeedbackBlend(e.target.value as GlobalCompositeOperation)}>{blendModes.map(mode => <option key={mode} value={mode}>{mode === "source-over" ? "NORMAL" : mode === "lighter" ? "ADD" : mode.toUpperCase()}</option>)}</select>)}
-          {specs.filter(spec => spec[5] === "feedback" && !(spec[0] === "feedbackRefresh" && feedbackTiming === "sync")).map(([key, label, min, max, step]) => <div className="kp-control" data-target={key} key={key}><button ref={el => { sockets.current[key] = el; }} data-target={key} className={`kp-socket ${patches.some(p => p.target === key) ? "patched" : ""}`} aria-label={`Patch input feedback ${label}`} onClick={() => { if (selected !== null) connect(selected, key); else setPatches(all => all.filter(p => p.target !== key)); }} /><div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`feedback ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>)}
+          {specs.filter(spec => spec[5] === "feedback" && !(spec[0] === "feedbackRefresh" && feedbackTiming === "sync")).map(([key, label, min, max, step]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`feedback ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>)}
         </section>
       </section>
-      <section className="kp-modules"><div className="kp-modulegrid">{([["sampling", "vertex"], ["grid"]] as (Exclude<keyof typeof groups, "feedback">)[][]).map(moduleGroups => <section className={moduleGroups.length > 1 ? "kp-combined-module" : "kp-single-module"} key={moduleGroups[0]} aria-label={moduleGroups.length > 1 ? "Sampling and Vertex" : groups[moduleGroups[0]]}>{moduleGroups.map(group => <section className={`kp-module kp-module-${group}`} key={group}><div className="kp-modulehead"><h2>{groups[group]}</h2>{videoPorts(group)}{group !== "typography" && <span className="kp-module-mod-output" data-tooltip={`${groups[group]} modulation output`}>{outputSocket(group === "sampling" ? 4 : group === "grid" ? 5 : 6)}</span>}{group !== "typography" && <button aria-pressed={modes[group]} onClick={() => setModes(m => ({ ...m, [group]: !m[group] }))}>{modes[group] ? "ON" : "OFF"}</button>}</div>
+      <section className="kp-modules"><div className="kp-modulegrid">{([["sampling", "vertex"], ["grid"]] as (Exclude<keyof typeof groups, "feedback">)[][]).map(moduleGroups => <section className={moduleGroups.length > 1 ? "kp-combined-module" : "kp-single-module"} key={moduleGroups[0]} aria-label={moduleGroups.length > 1 ? "Sampling and Vertex" : groups[moduleGroups[0]]}>{moduleGroups.map(group => <section className={`kp-module kp-module-${group}`} key={group}><div className="kp-modulehead"><h2>{groups[group]}</h2>{group !== "typography" && <button aria-pressed={modes[group]} onClick={() => setModes(m => ({ ...m, [group]: !m[group] }))}>{modes[group] ? "ON" : "OFF"}</button>}</div>
         {group === "grid" && patchInput("motionBlend", "motionBlend", <select className="kp-repeat-select" aria-label="Repeat blend mode" value={repeatBlend} onChange={e => setRepeatBlend(e.target.value as GlobalCompositeOperation)}>{blendModes.map(mode => <option key={mode} value={mode}>{mode === "source-over" ? "NORMAL" : mode === "lighter" ? "ADD" : mode.toUpperCase()}</option>)}</select>)}
         {group === "grid" && patchInput("motionMode", "motionMode", <select className="kp-repeat-select" aria-label="Repeat mode" value={repeatMode} onChange={e => setRepeatMode(e.target.value as RepeatMode)}><option value="single">SINGLE</option><option value="line">LINE</option><option value="grid">GRID</option></select>)}
         {group === "sampling" && patchInput("samplingAxes", "samplingAxes", <select aria-label="Sampling axes" value={samplingMode} onChange={e => { const next = e.target.value as SamplingMode; setSamplingMode(next); if (next === "xy" && samplingThicknessLinked) setSamplingThicknessY(samplingThicknessX); }}><option value="xy">X + Y</option><option value="x">X ONLY</option><option value="y">Y ONLY</option></select>)}
@@ -1379,10 +1396,72 @@ export default function KineticPatchSynth() {
         {group === "grid" && <div className="kp-knob-row kp-repeat-row">{manualSpecs.filter(c => c[5] === "grid" && (repeatMode === "line" ? c[0] === "repeatCount" : repeatMode === "grid" ? c[0] !== "repeatCount" : false)).map(manualKnob)}{specs.filter(c => c[5] === "grid" && !["positionX", "positionY", "repeatScale"].includes(c[0]) && (repeatMode !== "single" || !["repeatSpacingX", "repeatSpacingY"].includes(c[0])) && (repeatMode !== "line" || c[0] !== "repeatSpacingY")).map(patchedKnob)}</div>}
         {group === "vertex" && (vertex === "glyph" || vertex === "custom") && patchInput("vertexScatter", "Vertex orientation scatter", <div className="kp-knob-control kp-vertex-extra"><span>Orientation scatter · ±°</span><Knob name="Orientation scatter · degrees" min={0} max={180} step={1} value={vertexScatter} onChange={setVertexScatter} /></div>)}
         {group === "vertex" && vertex === "line" && <div className="kp-knob-row">{manualSpecs.filter(c => c[0] === "lineLength").map(manualKnob)}</div>}
-      </section>)}</section>)}<section className="kp-type-tabs"><div className="kp-type-tablist" role="tablist" aria-label="Typography">{(["typography", "typography2"] as const).map((source, index) => <div className="kp-type-tab" key={source}>{videoPorts(source)}<button id={`kp-type-tab-${index + 1}`} role="tab" aria-selected={typeTab === source} aria-controls={`kp-type-${index + 1}`} tabIndex={typeTab === source ? 0 : -1} onClick={() => setTypeTab(source)} onKeyDown={e => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) { e.preventDefault(); const next = e.key === "Home" ? "typography" : e.key === "End" ? "typography2" : source === "typography" ? "typography2" : "typography"; setTypeTab(next); document.getElementById(`kp-type-tab-${next === "typography" ? 1 : 2}`)?.focus(); } }}>TYPE {index + 1}</button><button aria-label={`Enable typography ${index + 1}`} aria-pressed={source === "typography" ? type1On : secondType.on} onClick={() => source === "typography" ? setType1On(on => !on) : setSecondType(t => ({ ...t, on: !t.on }))}>{(source === "typography" ? type1On : secondType.on) ? "ON" : "OFF"}</button></div>)}</div>{fontManager}<section className="kp-module kp-type-panel" id="kp-type-1" role="tabpanel" aria-labelledby="kp-type-tab-1" hidden={typeTab !== "typography"}>{type1On && <><textarea aria-label="Text" placeholder="Type here · Enter for a new line" value={text} onChange={e => setText(e.target.value)} rows={2} /><select aria-label="System font" value={font} onChange={e => setFont(e.target.value)}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><><select aria-label="Text alignment" value={textAlign} onChange={e => setTextAlign(e.target.value as typeof textAlign)}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Typography kerning" value={kerning} onChange={e => setKerning(e.target.value as typeof kerning)}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select></><div className="kp-knob-row kp-font-row">{(["x","y","rotation"] as const).map(key=>{const spec=key==="rotation"?["Rotation · °",-180,180,1] as const:key==="x"?["Position X · %",-100,100,.1] as const:["Position Y · %",-100,100,.1] as const;return <div className="kp-knob-control" key={key}><ControlCaption label={spec[0]}/><Knob name={`Typography 1 ${spec[0]}`} min={spec[1]} max={spec[2]} step={spec[3]} value={type1Transform[key]} onChange={v=>setType1Transform(t=>({...t,[key]:v}))}/></div>})}{specs.filter(c => c[5] === "typography").map(patchedKnob)}{manualSpecs.filter(c => c[5] === "typography").map(manualKnob)}<div className="kp-knob-control"><span className="kp-icon-caption" data-tooltip="Line height · em"><span aria-hidden="true">↕≡</span><span className="kp-sr-only">Line height · em</span></span><Knob name="Typography line spacing" min={.5} max={3} step={.05} value={lineHeight} onChange={setLineHeight} /></div></div></>}</section><section className="kp-module kp-type-panel" id="kp-type-2" role="tabpanel" aria-labelledby="kp-type-tab-2" hidden={typeTab !== "typography2"}>{secondType.on && <><textarea aria-label="Second text" rows={2} value={secondType.text} onChange={e => setSecondType(t => ({ ...t, text: e.target.value }))} /><select aria-label="Second typography font" value={secondType.font} onChange={e => setSecondType(t => ({ ...t, font: e.target.value }))}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><select aria-label="Second text alignment" value={secondType.align} onChange={e => setSecondType(t => ({ ...t, align: e.target.value as SecondType["align"] }))}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Second typography kerning" value={secondType.kerning} onChange={e => setSecondType(t => ({ ...t, kerning: e.target.value as SecondType["kerning"] }))}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select><input type="color" aria-label="Second text ink" value={secondType.ink} onChange={e => setSecondType(t => ({ ...t, ink: e.target.value }))} /><div className="kp-knob-row kp-font-row">{([["size", "Size · % canvas", 5, 75, .5], ["weight", "Weight", 100, 900, 10], ["tracking", "Tracking · % em", -10, 30, .1], ["lineHeight", "Line spacing · em", .5, 3, .05], ["x", "Position X · %", -100, 100, .1], ["y", "Position Y · %", -100, 100, .1], ["rotation","Rotation · °",-180,180,1]] as const).map(([key, label, min, max, step]) => patchInput(({ size: "secondSize", weight: "secondWeight", tracking: "secondTracking", lineHeight: "secondLineHeight", x: "secondX", y: "secondY", rotation: "secondRotation" } as const)[key], `Typography 2 ${label}`, <div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`Typography 2 ${label}`} min={min} max={max} step={step} value={secondType[key]} onChange={value => setSecondType(t => ({ ...t, [key]: value }))} /></div>))}</div></>}</section></section><section className="kp-module"><div className="kp-modulehead"><h2>CANVAS</h2>{videoPorts("canvas")}</div><button onClick={() => setVideoPatches(videoDefaults)}>DEFAULT ROUTE</button>{imageLayerPanel}</section></div></section>
+      </section>)}</section>)}<section className="kp-type-tabs"><div className="kp-type-tablist" role="tablist" aria-label="Typography">{(["typography", "typography2"] as const).map((source, index) => <div className="kp-type-tab" key={source}><button id={`kp-type-tab-${index + 1}`} role="tab" aria-selected={typeTab === source} aria-controls={`kp-type-${index + 1}`} tabIndex={typeTab === source ? 0 : -1} onClick={() => setTypeTab(source)} onKeyDown={e => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) { e.preventDefault(); const next = e.key === "Home" ? "typography" : e.key === "End" ? "typography2" : source === "typography" ? "typography2" : "typography"; setTypeTab(next); document.getElementById(`kp-type-tab-${next === "typography" ? 1 : 2}`)?.focus(); } }}>TYPE {index + 1}</button><button aria-label={`Enable typography ${index + 1}`} aria-pressed={source === "typography" ? type1On : secondType.on} onClick={() => source === "typography" ? setType1On(on => !on) : setSecondType(t => ({ ...t, on: !t.on }))}>{(source === "typography" ? type1On : secondType.on) ? "ON" : "OFF"}</button></div>)}</div>{fontManager}<section className="kp-module kp-type-panel" id="kp-type-1" role="tabpanel" aria-labelledby="kp-type-tab-1" hidden={typeTab !== "typography"}>{type1On && <><textarea aria-label="Text" placeholder="Type here · Enter for a new line" value={text} onChange={e => setText(e.target.value)} rows={2} /><select aria-label="System font" value={font} onChange={e => setFont(e.target.value)}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><><select aria-label="Text alignment" value={textAlign} onChange={e => setTextAlign(e.target.value as typeof textAlign)}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Typography kerning" value={kerning} onChange={e => setKerning(e.target.value as typeof kerning)}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select></><div className="kp-knob-row kp-font-row">{(["x","y","rotation"] as const).map(key=>{const spec=key==="rotation"?["Rotation · °",-180,180,1] as const:key==="x"?["Position X · %",-100,100,.1] as const:["Position Y · %",-100,100,.1] as const;return <div className="kp-knob-control" key={key}><ControlCaption label={spec[0]}/><Knob name={`Typography 1 ${spec[0]}`} min={spec[1]} max={spec[2]} step={spec[3]} value={type1Transform[key]} onChange={v=>setType1Transform(t=>({...t,[key]:v}))}/></div>})}{specs.filter(c => c[5] === "typography").map(patchedKnob)}{manualSpecs.filter(c => c[5] === "typography").map(manualKnob)}<div className="kp-knob-control"><span className="kp-icon-caption" data-tooltip="Line height · em"><span aria-hidden="true">↕≡</span><span className="kp-sr-only">Line height · em</span></span><Knob name="Typography line spacing" min={.5} max={3} step={.05} value={lineHeight} onChange={setLineHeight} /></div></div></>}</section><section className="kp-module kp-type-panel" id="kp-type-2" role="tabpanel" aria-labelledby="kp-type-tab-2" hidden={typeTab !== "typography2"}>{secondType.on && <><textarea aria-label="Second text" rows={2} value={secondType.text} onChange={e => setSecondType(t => ({ ...t, text: e.target.value }))} /><select aria-label="Second typography font" value={secondType.font} onChange={e => setSecondType(t => ({ ...t, font: e.target.value }))}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><select aria-label="Second text alignment" value={secondType.align} onChange={e => setSecondType(t => ({ ...t, align: e.target.value as SecondType["align"] }))}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Second typography kerning" value={secondType.kerning} onChange={e => setSecondType(t => ({ ...t, kerning: e.target.value as SecondType["kerning"] }))}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select><input type="color" aria-label="Second text ink" value={secondType.ink} onChange={e => setSecondType(t => ({ ...t, ink: e.target.value }))} /><div className="kp-knob-row kp-font-row">{([["size", "Size · % canvas", 5, 75, .5], ["weight", "Weight", 100, 900, 10], ["tracking", "Tracking · % em", -10, 30, .1], ["lineHeight", "Line spacing · em", .5, 3, .05], ["x", "Position X · %", -100, 100, .1], ["y", "Position Y · %", -100, 100, .1], ["rotation","Rotation · °",-180,180,1]] as const).map(([key, label, min, max, step]) => patchInput(({ size: "secondSize", weight: "secondWeight", tracking: "secondTracking", lineHeight: "secondLineHeight", x: "secondX", y: "secondY", rotation: "secondRotation" } as const)[key], `Typography 2 ${label}`, <div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`Typography 2 ${label}`} min={min} max={max} step={step} value={secondType[key]} onChange={value => setSecondType(t => ({ ...t, [key]: value }))} /></div>))}</div></>}</section></section><section className="kp-module"><div className="kp-modulehead"><h2>CANVAS</h2></div><button onClick={() => setVideoPatches(videoDefaults)}>DEFAULT ROUTE</button>{imageLayerPanel}</section></div></section>
 
     </div></div>
-      <section ref={bay} className={`kp-patches kp-floating ${bayCollapsed ? "is-collapsed" : ""}`} aria-label="Patch bay" style={bayPosition ? { left: bayPosition.x, top: bayPosition.y, bottom: "auto" } : undefined}><div className="kp-title kp-bay-handle" onPointerDown={e => { if ((e.target as HTMLElement).closest("button")) return; const r = bay.current!.getBoundingClientRect(); bayDrag.current = { x: e.clientX - r.left, y: e.clientY - r.top }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { if (!bayDrag.current || !bay.current) return; const r = bay.current.getBoundingClientRect(); setBayPosition({ x: clamp(e.clientX - bayDrag.current.x, 8, Math.max(8, window.innerWidth - r.width - 8)), y: clamp(e.clientY - bayDrag.current.y, 8, Math.max(8, window.innerHeight - r.height - 8)) }); }} onPointerUp={() => { bayDrag.current = null; }} onPointerCancel={() => { bayDrag.current = null; }}>03 / PATCH BAY <span><button aria-label={bayCollapsed ? "Expand patch bay" : "Collapse patch bay"} aria-expanded={!bayCollapsed} onClick={() => setBayCollapsed(v => !v)}>{bayCollapsed ? "+" : "−"}</button> <button aria-label="Clear all video connections" title="Disconnect all video cables" disabled={videoPatches.length === 0} onClick={() => { setVideoPatches([]); setSelectedVideo(null); setVideoDrag(null); videoDragRef.current = null; }}>ZERO VIDEO</button> <button aria-label="Zero all modulation connection amounts" title="Set modulation amounts to 0% while keeping cables connected" disabled={!patches.some(p => p.amount !== 0)} onClick={() => setPatches(all => all.map(p => ({ ...p, amount: 0 })))}>ZERO AMOUNTS</button> <button onClick={() => { setPatches([]); setVideoPatches([]); setSelectedVideo(null); setSelected(null); }}>CLEAR</button></span></div><div className="kp-bay-content" hidden={bayCollapsed}>{chainEditor}{(selectedVideo || selected !== null) && <p>{selectedVideo ? `VIDEO ${selectedVideo.toUpperCase()} · choose a video input` : selected === null ? "" : `${sourceNames[selected]} selected · choose an input`}</p>}{videoChain === null && videoPatches.map(p => <div className="kp-video-patch" key={`video-${p.source}-${p.target}`}><b>VIDEO · {p.source.toUpperCase()} → {p.target.toUpperCase()}</b><button aria-label={`Remove video ${p.source} to ${p.target}`} onClick={() => setVideoPatches(all => all.filter(item => item.target !== p.target || item.source !== p.source))}>×</button></div>)}{patches.length === 0 && videoPatches.length === 0 && <p>No cables connected.</p>}{patches.map(p => { const c = specs.find(c => c[0] === p.target); const targetLabel = c ? `${c[5]} / ${c[1]}` : p.target.replace(/([A-Z])/g, " $1").trim().toUpperCase(); return <div className="kp-patch" key={p.id} style={{ "--wave": colors[p.wave] } as CSSProperties}><b>{sourceNames[p.wave]} → {targetLabel}</b><button aria-label={`Remove ${sourceNames[p.wave]} to ${targetLabel}`} onClick={() => setPatches(all => all.filter(item => item.id !== p.id))}>×</button><div className="kp-knob-control kp-amount"><span>AMOUNT · %</span><Knob name={`Amount ${sourceNames[p.wave]} to ${targetLabel}`} min={-100} max={100} step={1} value={p.amount} onChange={next => setPatches(all => all.map(item => item.id === p.id ? { ...item, amount: next } : item))} /></div></div>; })}</div></section>
+    <aside className="kp-left-bay" aria-label="Patch bay">
+      <button className="kp-bay-toggle" aria-expanded={!bayCollapsed} onClick={() => setBayCollapsed(v => !v)}>
+        PATCH BAY <span>{patches.length} MOD · {videoPatches.length} VIDEO　{bayCollapsed ? "+" : "−"}</span>
+      </button>
+      {!bayCollapsed && <div className="kp-bay-scroll">
+        <details open><summary>01　ROUTING</summary>
+          {chainEditor}
+          <details className="kp-connections"><summary>CONNECTIONS · {videoPatches.length}</summary>
+            {([...videoModules,"canvas"] as VideoTarget[]).map(target => {
+              const inputs = videoPatches.filter(p => p.target === target);
+              return <div key={target} className="kp-route-row"><span>{routeLabels[target]}</span>
+                {[0,1].map(slot => <select key={slot} aria-label={routeLabels[target]+" input "+(slot+1)} value={inputs[slot]?.source || ""} onChange={e => {
+                  const source = e.target.value as VideoSource;
+                  const previous = inputs[slot];
+                  setChainError("");
+                  setVideoPatches(all => !source ? all.filter(p => p !== previous) : previous ? all.map(p => p === previous ? {...p,source} : p) : connectVideoPatch(all,source,target));
+                }}>
+                  <option value="">—</option>
+                  {(["typography","typography2",...videoModules] as VideoSource[]).map(source => <option key={source} value={source} disabled={inputs.some((p,i) => i !== slot && p.source === source)}>{routeLabels[source]}</option>)}
+                </select>)}
+              </div>;
+            })}
+            <button onClick={() => setVideoPatches(videoDefaults)}>DEFAULT ROUTE</button>
+            <button onClick={() => setVideoPatches([])}>ZERO VIDEO</button>
+          </details>
+        </details>
+        <details open><summary>02　MODULATION</summary>
+          <div className="kp-bank">
+            <button aria-pressed={!effectsBank} onClick={() => setEffectsBank(false)}>WAVES</button>
+            <button aria-pressed={effectsBank} onClick={() => setEffectsBank(true)}>MODULES</button>
+            <button aria-pressed={assignedOnly} onClick={() => setAssignedOnly(v => !v)}>ASSIGNED ONLY</button>
+          </div>
+          <div className="kp-matrix" style={{gridTemplateColumns:"minmax(0,1fr) repeat("+bank.length+", 40px)"}}>
+            <b>DESTINATION</b>{bank.map(i => <b key={i} title={sourceNames[i]} style={{color:colors[i]}}>{shortNames[i]}</b>)}
+            {visibleTargets.map(key => {
+              const name = targetTitle(key);
+              const active = patches.find(p => p.target === key && p.id === editCell && bank.includes(p.wave));
+              return <div className="kp-matrix-row" key={key}>
+                <span>{name}</span>
+                {bank.map(wave => {
+                  const p = patches.find(item => item.target === key && item.wave === wave);
+                  return <button key={wave} aria-label={sourceNames[wave]+" to "+name+(p ? " "+p.amount+"%" : " add")} aria-expanded={!!p && p.id === editCell} disabled={!p && patches.length >= 100}
+                    style={p ? {background:colors[wave],color:wave === 0 || wave === 3 ? "white" : "#101010"} : undefined}
+                    onClick={() => {
+                      if (!p) connect(wave,key);
+                      setEditCell(p ? p.id === editCell ? "" : p.id : wave+"-"+key);
+                    }}>{p ? (p.amount > 0 ? "+" : "") + Number(p.amount.toFixed(1)) : "·"}</button>;
+                })}
+                {active && <div className="kp-mod-edit">
+                  <input aria-label={sourceNames[active.wave]+" to "+name+" amount"} type="range" min={-100} max={100} step={1} value={active.amount} style={{accentColor:colors[active.wave]}}
+                    onChange={e => { const amount = Number(e.target.value); setPatches(all => all.map(p => p.id === active.id ? {...p,amount} : p)); }} />
+                  <output>{active.amount}%</output>
+                  <button aria-label={"Remove "+sourceNames[active.wave]+" to "+name} onClick={() => {setPatches(all => all.filter(p => p.id !== active.id)); setEditCell("");}}>×</button>
+                </div>}
+              </div>;
+            })}
+          </div>
+          {!visibleTargets.length && <p>No assignments in this bank.</p>}
+          <button onClick={() => setPatches(all => all.map(p => ({...p,amount:0})))}>ZERO AMOUNTS</button>
+          <button onClick={() => { setPatches([]); setVideoPatches([]); }}>CLEAR ALL</button>
+        </details>
+      </div>}
+    </aside>
     {outputOpen && <section id="kp-output-window" ref={outputWindow} role="dialog" aria-label="Output settings" tabIndex={-1} className="kp-output-window" style={outputPosition ? { left: outputPosition.x, top: outputPosition.y, right: "auto", bottom: "auto" } : undefined} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); closeOutput(); } }}>
       <div className="kp-output-handle" onPointerDown={e => { if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return; e.preventDefault(); const r = outputWindow.current!.getBoundingClientRect(); outputDrag.current = { x: e.clientX - r.left, y: e.clientY - r.top }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={e => { if (!outputDrag.current || !outputWindow.current) return; const r = outputWindow.current.getBoundingClientRect(); setOutputPosition({ x: clamp(e.clientX - outputDrag.current.x, 8, Math.max(8, window.innerWidth - r.width - 8)), y: clamp(e.clientY - outputDrag.current.y, 8, Math.max(8, window.innerHeight - r.height - 8)) }); }} onPointerUp={() => { outputDrag.current = null; }} onPointerCancel={() => { outputDrag.current = null; }}>OUTPUT <button aria-label="Close output settings" onClick={closeOutput}>×</button></div>
       <div className="kp-output-tools"><select disabled={recording || rendering} aria-label="Canvas format" value={canvasFormat} onChange={e => setCanvasFormat(e.target.value as CanvasFormat)}><option value="screen">SCREEN</option><option value="square">SQUARE · 1:1</option><option value="landscape">LANDSCAPE · 16:9</option><option value="portrait">PORTRAIT · 9:16</option><option value="custom">CUSTOM</option></select>{canvasFormat === "custom" ? <><input disabled={recording || rendering} aria-label="Custom canvas width" type="number" min={64} max={4096} key={`width-${customWidth}`} defaultValue={customWidth} onBlur={e => { const n = Math.round(Number(e.target.value)); if (n >= 64 && n <= 4096) setCustomWidth(n); else e.target.value = String(customWidth); }} /><span>×</span><input disabled={recording || rendering} aria-label="Custom canvas height" type="number" min={64} max={4096} key={`height-${customHeight}`} defaultValue={customHeight} onBlur={e => { const n = Math.round(Number(e.target.value)); if (n >= 64 && n <= 4096) setCustomHeight(n); else e.target.value = String(customHeight); }} /></> : <select disabled={recording || rendering} aria-label="Output resolution" value={outputResolution} onChange={e => setOutputResolution(Number(e.target.value))}><option value={0}>SCREEN SIZE</option><option value={1024}>1K · 1024</option><option value={1920}>HD · 1920</option><option value={2048}>2K · 2048</option><option value={4096}>4K · 4096</option></select>}<button aria-label="Inspect native pixels" aria-pressed={nativeView} onClick={() => { setNativeView(v => !v); stage.current?.scrollTo(0, 0); }}>{nativeView ? "FIT" : "100%"}</button><span className="kp-output-dimensions">{nativeSize.width} × {nativeSize.height}</span><button onClick={exportPNG} disabled={pngBusy || rendering}>{pngBusy ? "SAVING…" : "PNG ↓"}</button></div>
