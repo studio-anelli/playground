@@ -621,7 +621,9 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         s.kerning = selectStep("kerningMode", ["none", "normal", "optical"] as const, s.kerning);
         s.feedbackTiming = selectStep("feedbackTimingMode", ["free", "sync"] as const, s.feedbackTiming);
         if (beta && !manualFrame) {
-          rackRef.current?.querySelectorAll<HTMLElement>("[data-target]:has(.kp-mod-indicator)").forEach(control => {
+          rackRef.current?.querySelectorAll<HTMLElement>(".kp-mod-indicator").forEach(mark => {
+            const control = mark.closest<HTMLElement>("[data-target]");
+            if (!control) return;
             const target = control.dataset.target as Target;
             const knob = control.querySelector<HTMLElement>(".kp-knob-wrap");
             if (!knob) return;

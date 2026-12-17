@@ -45,3 +45,9 @@
 .b2-signals{margin:10px 0;color:#c5c3ba}
 .b2-signals p{margin:6px 0}
 @container(max-width:250px){.kp-b2 .kp-rack :is(.kp-module:not([hidden]),.kp-wavecontrols,.kp-shared-sampling,.kp-noise-config){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.kp-b2 .kp-shared-head .kp-origin-trigger[data-tooltip]::after{right:0;left:auto;transform:none}
+.kp-b2 .kp-shared-head .kp-icon-heading[data-tooltip]::after{left:0;transform:none}
+.kp-b2 .kp-rack .kp-knob-control [data-tooltip]::after{max-width:min(110px,29cqw)}
+.kp-b2 .kp-controls{overflow-x:hidden;overflow-y:auto}
+.kp-b2 .kp-rack .kp-modulehead{min-height:38px}

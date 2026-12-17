@@ -32,7 +32,11 @@ export function visualSignals() {
         if(!prior) continue;
         const b = prior[i+3]/255;
         overlap += Math.min(a,b);
-        difference += Math.max(Math.abs(a-b), ...[0,1,2].map(c=>Math.abs(a*data[i+c]-b*prior[i+c])/255));
+        if (node === "grid") {
+          let delta = Math.abs(a-b);
+          for (let c=i;c<i+3;c++) delta = Math.max(delta,Math.abs(a*data[c]-b*prior[c])/255);
+          difference += delta;
+        }
       }
       if(node !== "vertex") previous.set(node,data);
       if(node === "grid") return Math.min(1,difference*5/(size*size));
