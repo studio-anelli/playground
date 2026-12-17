@@ -51,3 +51,18 @@
 .kp-b2 .kp-rack .kp-knob-control [data-tooltip]::after{max-width:min(110px,29cqw)}
 .kp-b2 .kp-controls{overflow-x:hidden;overflow-y:auto}
 .kp-b2 .kp-rack .kp-modulehead{min-height:38px}
+
+/* Reserve one sixth of the desktop for the rack. */
+.kp.kp-b2{--rack-width:max(218px,16.666667%);grid-template-columns:minmax(0,1fr) var(--rack-width)}
+.kp.kp-b2 .kp-header{right:calc(var(--rack-width) + 8px)}
+@container(max-width:250px){
+  .kp-b2 .b2-tabs{padding:7px 4px 10px}
+  .kp-b2 .b2-tabs button{font-size:9px;letter-spacing:0}
+  .kp-b2 .b2-tabs i{top:3px;right:3px;width:4px;height:4px}
+  .kp-b2 .kp-rack{padding-inline:7px;--dial:clamp(58px,30cqw,70px)}
+  .kp-b2 .kp-rack :is(.kp-type-tab button,.kp-wave-timing button,.kp-asset-tools button){min-width:0;padding-inline:3px;font-size:10px}
+  .kp-b2 .kp-rack .kp-noise-config{grid-template-columns:minmax(0,1fr)}
+  .kp-b2 .kp-rack .kp-noise-config label{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center}
+  .kp-b2 .kp-rack :is(select,input,textarea){min-width:0;max-width:100%}
+  .kp-b2 .kp-asset-tools{flex-wrap:wrap}
+}
