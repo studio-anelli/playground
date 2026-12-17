@@ -18,6 +18,7 @@ import { indexModulation } from "./kinetic-modulation";
 import { kineticPresets } from "./kinetic-presets";
 import { userKineticPresets } from "./kinetic-user-presets";
 import defaultKineticPreset from "./kinetic-default-preset.json";
+import { visualSignals } from "./kinetic-visual-signals";
 import { samplingDetailScale } from "./kinetic-sampling-detail";
 import GlyphOriginEditor from "./kinetic-glyph-origin-editor";
 import { firstGridCoordinate, glyphSamplingRegion, parseGlyphOrigins, type GlyphOriginMap } from "./kinetic-glyph-origins";
@@ -289,7 +290,66 @@ function ControlCaption({ label }: { label: string }) {
   return <span className={symbol ? "kp-icon-caption" : undefined} data-tooltip={symbol ? label : undefined}>{symbol ? <><span aria-hidden="true">{symbol}</span><span className="kp-sr-only">{label}</span></> : label}</span>;
 }
 
-export default function KineticPatchSynth() {
+const tabs = ["Type","Waves","Sampling","Vertex","Motion","Feedback"] as const;
+type RackTab = typeof tabs[number];
+const destinationLabels: Record<Target, [string,string]> = {
+  fontSize: ["Type 1", "Size"],
+  weight: ["Type 1", "Weight"],
+  tracking: ["Type 1", "Tracking"],
+  lineHeight: ["Type 1", "Line height"],
+  textAlignMode: ["Type 1", "Alignment"],
+  kerningMode: ["Type 1", "Kerning"],
+  secondSize: ["Type 2", "Size"],
+  secondWeight: ["Type 2", "Weight"],
+  secondTracking: ["Type 2", "Tracking"],
+  secondLineHeight: ["Type 2", "Line height"],
+  secondX: ["Type 2", "Position X"],
+  secondY: ["Type 2", "Position Y"],
+  secondRotation: ["Type 2", "Rotation"],
+  step: ["Sampling", "Step"],
+  threshold: ["Sampling", "Threshold"],
+  samplingAxes: ["Sampling", "Axes"],
+  samplingThicknessX: ["Sampling", "Thickness X"],
+  samplingThicknessY: ["Sampling", "Thickness Y"],
+  stripSpacing: ["Sampling", "Strip spacing"],
+  jitter: ["Sampling", "Jitter"],
+  opacity: ["Sampling", "Opacity"],
+  vertexSource: ["Vertex", "Shape"],
+  vertexSpacing: ["Vertex", "Spacing"],
+  vertexSize: ["Vertex", "Size"],
+  vertexMix: ["Vertex", "Mix"],
+  vertexScatter: ["Vertex", "Scatter"],
+  lineLength: ["Vertex", "Line length"],
+  motionBlend: ["Motion", "Blend"],
+  motionMode: ["Motion", "Repeat mode"],
+  positionX: ["Motion", "Position X"],
+  positionY: ["Motion", "Position Y"],
+  repeatScale: ["Motion", "Scale"],
+  repeatAngle: ["Motion", "Angle"],
+  repeatCount: ["Motion", "Count"],
+  repeatColumns: ["Motion", "Columns"],
+  repeatRows: ["Motion", "Rows"],
+  repeatSpacingX: ["Motion", "Spacing X"],
+  repeatSpacingY: ["Motion", "Spacing Y"],
+  feedbackTimingMode: ["Feedback", "Timing"],
+  feedbackBlendMode: ["Feedback", "Blend"],
+  feedbackAmount: ["Feedback", "Input / amount"],
+  feedbackRefresh: ["Feedback", "Refresh"],
+};
+const orderedTargets = Object.keys(destinationLabels) as Target[];
+function targetTab(key:Target):RackTab {
+  if (/^(feedback)/.test(key)) return "Feedback";
+  if (/^(position|repeat|motion)/.test(key)) return "Motion";
+  if (/^(vertex|lineLength)/.test(key)) return "Vertex";
+  if (/^(sampling|step|jitter|opacity|threshold|strip)/.test(key)) return "Sampling";
+  return "Type";
+}
+export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
+  const [rackTab,setRackTab] = useState<RackTab>("Motion");
+  const [reactive,setReactive] = useState(beta);
+  const reactiveRef = useRef(beta);
+  const rackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { reactiveRef.current = reactive; },[reactive]);
   const presetInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLElement>(null);
   const [canvasFormat, setCanvasFormat] = useState<CanvasFormat>("screen"), [outputResolution, setOutputResolution] = useState(0);
@@ -491,6 +551,8 @@ export default function KineticPatchSynth() {
   useEffect(() => {
     let raf = 0, previous = 0, lastFrame = -Infinity, feedbackWasOn = false, cacheKey = "", lastRebuild = -100;
     const moduleSignals = [0, 0, 0];
+    const visual = beta ? visualSignals() : null;
+    let visualKey = "";
     let feedbackSignal = 0, feedbackTick = -Infinity;
     let feedbackClockOrigin = performance.now();
     const history = document.createElement("canvas"), historyCtx = history.getContext("2d")!;
@@ -547,6 +609,12 @@ export default function KineticPatchSynth() {
           gpu?.begin(W, H, "disconnected", false);
           if (!manualFrame) raf = requestAnimationFrame(frame); return;
         }
+        const useVisual = reactiveRef.current && visual;
+        const keyNow = useVisual ? JSON.stringify([W,H,s.modes,s.videoPatches,s.patches.map(p=>p.wave)]) : "";
+        if (keyNow !== visualKey) {
+          visualKey = keyNow; visual?.reset(); moduleSignals.fill(0); feedbackSignal = 0;
+        }
+        const sampleVisual = useVisual && !s.paused && s.patches.some(p=>p.wave>=3) && useVisual.due(now,keyNow);
         const field = (i: number, x: number, y: number) => { if (i === 3) return s.modes.feedback ? feedbackSignal : 0; if (i >= 4) return s.modes[(["sampling", "grid", "vertex"] as const)[i - 4]] ? moduleSignals[i - 4] : 0; return sampleWave(s.waves, phases, i, x, y); };
         const signals = [...s.waves.map((_, i) => field(i, .5, .5)), s.modes.feedback ? feedbackSignal : 0, ...moduleSignals], mod = { ...s.values };
         const patchIndex = indexModulation(modulationTargets, s.patches);
@@ -597,8 +665,27 @@ export default function KineticPatchSynth() {
         s.textAlign = selectStep("textAlignMode", ["left", "center", "right"] as const, s.textAlign);
         s.kerning = selectStep("kerningMode", ["none", "normal", "optical"] as const, s.kerning);
         s.feedbackTiming = selectStep("feedbackTimingMode", ["free", "sync"] as const, s.feedbackTiming);
-        // Module outputs are one-frame-delayed control signals, allowing stable feedback routing.
-        (["sampling", "grid", "vertex"] as const).forEach((group, i) => {
+        if (beta && !manualFrame) {
+          rackRef.current?.querySelectorAll<HTMLElement>(".kp-mod-indicator").forEach(mark => {
+            const control = mark.closest<HTMLElement>("[data-target]");
+            if (!control) return;
+            const target = control.dataset.target as Target;
+            const knob = control.querySelector<HTMLElement>(".kp-knob-wrap");
+            if (!knob) return;
+            const sum = modulationSum(target);
+            const reach = patchIndex[target].reduce((v,p)=>v+Math.abs(p.amount)/200,0);
+            const input = knob.querySelector("input");
+            if (!input) return;
+            const base = (Number(input.value)-Number(input.min))/(Number(input.max)-Number(input.min));
+            const from = clamp(base-reach,0,1), to = clamp(base+reach,0,1);
+            knob.style.setProperty("--live-angle", (clamp(base+sum/2,0,1)*270-135)+"deg");
+            knob.style.setProperty("--mod-start", (from*270)+"deg");
+            knob.style.setProperty("--mod-end", (to*270)+"deg");
+            knob.style.setProperty("--mod-color", colors[patchIndex[target][0]?.wave ?? 0]);
+          });
+        }
+        // Read the previous rendered frame to avoid instantaneous modulation cycles.
+        if (!useVisual) (["sampling", "grid", "vertex"] as const).forEach((group, i) => {
           const controls = signalControls[i];
           moduleSignals[i] = s.modes[group] ? controls.reduce((sum, [key, , min, max]) => sum + 2 * (mod[key] - min) / (max - min) - 1, 0) / controls.length : 0;
         });
@@ -613,7 +700,7 @@ export default function KineticPatchSynth() {
         if (feedbackDue) {
           const inputs = patchIndex.feedbackAmount;
           const input = inputs.length ? inputs.reduce((sum, p) => sum + signals[p.wave] * p.amount / 100, 0) : signals.slice(0, 3).reduce((sum, v) => sum + v, 0) / 3;
-          feedbackSignal = clamp(input + feedbackSignal * mod.feedbackAmount, -1, 1);
+          if (!useVisual) feedbackSignal = clamp(input + feedbackSignal * mod.feedbackAmount, -1, 1);
           feedbackTick = feedbackNow;
         }
         const canvasUnit = Math.min(W, H) / 100;
@@ -761,6 +848,14 @@ export default function KineticPatchSynth() {
           return [...(s.type1On && roots.has("typography") ? primaryGlyphs : []), ...(s.secondType.on && roots.has("typography2") ? glyphs2 : [])];
         };
         const sampleSites = new Map<VideoSource, { x: number; y: number }[]>();
+        const measureOutputs = (get:(node:VideoModule)=>HTMLCanvasElement|undefined) => {
+          if (!sampleVisual || !useVisual) return;
+          const routed = (source:number) => s.patches.some(p=>p.wave===source);
+          moduleSignals[0] = routed(4) && s.modes.sampling ? useVisual.density(sampleSites.get("sampling")?.length || 0,W,H) : 0;
+          moduleSignals[1] = routed(5) && s.modes.grid ? useVisual.read("grid",get("grid")) : 0;
+          moduleSignals[2] = routed(6) && s.modes.vertex ? useVisual.read("vertex",get("vertex")) : 0;
+          feedbackSignal = routed(3) && s.modes.feedback ? useVisual.read("feedback",get("feedback")) : 0;
+        };
         if (gpu) {
           try {
           const renderer = gpu;
@@ -846,6 +941,7 @@ export default function KineticPatchSynth() {
         const finalImage = layers.length > 1 ? renderer.compose(layers[0], layers[1]) : layers[0];
         ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = s.bg; ctx.fillRect(0, 0, W, H); drawImageLayers(ctx, s.imageLayers, decodedImages.current, "background", W, H);
+        measureOutputs(node => { const frame = resolved.get(node); return frame ? renderer.present(frame) : undefined; });
         ctx.drawImage(renderer.present(finalImage), 0, 0, W, H);
         cyclic.forEach(node => { const image = resolved.get(node); if (image) renderer.snapshot(node, image); });
           } catch (error) { console.warn("K-TIC-SYNTH: GPU chain failed; using Canvas2D", error); gpu.dispose(); gpu = null; }
@@ -947,6 +1043,7 @@ export default function KineticPatchSynth() {
         ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = s.bg; ctx.fillRect(0, 0, W, H); drawImageLayers(ctx, s.imageLayers, decodedImages.current, "background", W, H);
         layers.forEach(image => ctx.drawImage(image, 0, 0, W, H));
+        measureOutputs(node => resolved.get(node));
         // Ordinary chains need no previous-frame snapshots; only cycles do.
         cyclic.forEach(node => { const pc = previousOutputs[node].getContext("2d")!; pc.clearRect(0, 0, W, H); const image = resolved.get(node); if (image) pc.drawImage(image, 0, 0); });
         }
@@ -959,7 +1056,7 @@ export default function KineticPatchSynth() {
     };
     renderDriver.current = { start: () => previous || performance.now(), frame: now => frame(now, true), resume: () => { const now = performance.now(), offset = now - previous; feedbackClockOrigin += offset; lastRebuild += offset; previous = now; lastFrame = now; } };
     raf = requestAnimationFrame(frame); return () => { renderDriver.current = null; cancelAnimationFrame(raf); gpu?.dispose(); };
-  }, []);
+  }, [beta]);
   const imagesReady = () => {
     const s = live.current;
     if (s.customFonts.some(f => loadedFonts.current.get(f.id)?.data !== f.data) || (s.vertex === "custom" && s.vertexSVG && !decodedSVGs.current.has(s.vertexSVG.svg))) { setPresetMessage("Custom assets are loading. Try export again in a moment."); return false; }
@@ -1032,7 +1129,7 @@ export default function KineticPatchSynth() {
   };
   const exportPreset = () => {
     const output: PresetOutput = { canvasFormat, outputResolution, customWidth, customHeight, nativeView, recordSeconds, renderFps };
-    const payload = { format: "k-tic-synth", version: 2, state: live.current, output };
+    const payload = { format: "k-tic-synth", version: 2, state: live.current, output, ...(beta ? {visualSignals:reactive} : {}) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const a = document.createElement("a"); a.href = url; a.download = `k-tic-synth-${text.trim().slice(0, 32).replace(/[^a-z0-9_-]/gi, "-") || "preset"}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setPresetMessage("Preset exported.");
   };
@@ -1071,6 +1168,7 @@ export default function KineticPatchSynth() {
       await ensureAssets(state.customFonts, state.vertexSVG);
       applyPreset(state);
       restoreOutput(output);
+      if (beta && typeof document.visualSignals === "boolean") setReactive(document.visualSignals);
       setPresetMessage("Preset imported. Undo restores synth settings.");
     } catch (error) { setPresetMessage(error instanceof Error ? error.message : "Could not import this preset."); }
   };
@@ -1102,7 +1200,7 @@ export default function KineticPatchSynth() {
     <small className="kp-chain-hint">Drag or use ↑ ↓ to reorder</small>
     {chainError&&<p role="alert" className="kp-chain-error">{chainError}</p>}
     {videoChain===null?<div className="kp-chain-repair">
-      <span>Edit branching routes in Connections below.</span>
+      <span>Edit branching routes in {beta ? "Advanced Routing" : "Connections"} below.</span>
     </div>:<>
       <div className="kp-chain-start">TYPE {chainTab==="typography"?"1":"2"} {videoPatches.some(p=>p.source===chainTab)?"· CONNECTED":"· NOT CONNECTED"}</div>
       {!videoPatches.some(p=>p.source===chainTab)&&<button className="kp-chain-connect" onClick={()=>setVideoChain(videoChain)}>CONNECT TYPE {chainTab==="typography"?"1":"2"} → CANVAS</button>}
@@ -1142,7 +1240,7 @@ export default function KineticPatchSynth() {
     const spec = specs.find(s => s[0] === key);
     return spec ? routeLabels[spec[5]] + " / " + spec[1].split(" ·")[0] : key.replace(/^second/, "Type 2").replace(/([A-Z])/g," $1");
   };
-  const visibleTargets = modulationTargets.filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
+  const visibleTargets = (beta ? orderedTargets : modulationTargets).filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
   const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
   const patchInput = (key: Target, label: string, content: ReactNode) => <div aria-label={label} role="group" className="kp-control kp-extra-control" data-target={key} key={key}>
     {modMark(key)}
@@ -1225,19 +1323,33 @@ export default function KineticPatchSynth() {
 
 
 
-    return <main className="kp" style={{ "--kp-bg": bg } as CSSProperties}>
+    return <main className={beta ? "kp kp-b2" : "kp"} style={{ "--kp-bg": bg } as CSSProperties}>
     <input ref={fontInput} hidden type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" aria-label="Import font" onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void importFont(file); }} /><input ref={svgInput} hidden type="file" accept=".svg,image/svg+xml" aria-label="Import Vertex SVG" onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void importSVG(file); }} />
-    <header className="kp-header"><Link href="/" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); window.location.assign("/"); }}>← INDEX</Link><h1>K-TIC-SYNTH</h1><button aria-label="Undo last synth edit" title="Synth Undo · ⌘/Ctrl Z" disabled={!canUndo} onClick={undo}>↶ UNDO</button><button aria-label="Redo last synth edit" title="Synth Redo · ⌘/Ctrl Shift Z" disabled={!canRedo} onClick={redo}>↷ REDO</button><button onClick={() => setPaused(v => !v)}>{paused ? "▶ RUN" : "Ⅱ HOLD"}</button></header>
+    <header className="kp-header"><Link href="/" onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); window.location.assign("/"); }}>← INDEX</Link><h1>K-TIC-SYNTH{beta && " β02"}</h1><button aria-label="Undo last synth edit" title="Synth Undo · ⌘/Ctrl Z" disabled={!canUndo} onClick={undo}>↶ UNDO</button><button aria-label="Redo last synth edit" title="Synth Redo · ⌘/Ctrl Shift Z" disabled={!canRedo} onClick={redo}>↷ REDO</button><button onClick={() => setPaused(v => !v)}>{paused ? "▶ RUN" : "Ⅱ HOLD"}</button></header>
     <section ref={stage} className={`kp-stage${nativeView ? " kp-native-view" : ""}`}><canvas ref={canvas} style={viewSize.width ? nativeView ? { width: nativeSize.width, height: nativeSize.height, position: "relative", margin: "54px 16px 16px" } : { width: previewSize.width, height: previewSize.height, position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" } : undefined} aria-label="Animated kinetic typography" /><span className="kp-caption">VISUAL SYNTHESIZER · THREE WAVE ENGINE</span></section>
-    <div className="kp-controls"><div className="kp-rack">
+    <div className="kp-controls" ref={rackRef} data-page={beta ? rackTab : undefined}>
+      {beta && <nav className="b2-tabs" aria-label="Synth modules">{tabs.map(name=>{
+        const linked = patches.find(p=>name==="Waves" ? p.wave<3 : targetTab(p.target)===name);
+        return <button key={name} aria-pressed={rackTab===name} onClick={()=>{
+          setRackTab(name); rackRef.current?.scrollTo(0,0);
+        }}>{name}{linked && <i style={{background:colors[linked.wave]}}/>}</button>;
+      })}</nav>}
+      <div className="kp-rack">
 
       <section className="kp-waves"><section className="kp-shared-sampling" aria-label="Shared Sampling and Vertex controls"><div className="kp-shared-head"><div className="kp-title kp-icon-heading" data-tooltip="Shared Sampling / Vertex"><Grid3X3 size={16} strokeWidth={1.5} aria-hidden="true" /><span className="kp-sr-only">Shared Sampling / Vertex</span></div><button className="kp-origin-trigger" data-tooltip="Edit glyph sampling origins" aria-label="Edit glyph sampling origins" onClick={() => setOriginEditorOpen(true)}><BookType size={16} strokeWidth={1.5} aria-hidden="true" /></button></div>
         {specs.filter(c => c[0] === "step").map(([key, label, min, max, step]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>)}
-        {manualSpecs.filter(c => c[0] === "threshold").map(([key, label, min, max, step]) => <div className="kp-knob-control" key={key}><ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={manual[key]} onChange={next => setManual(v => ({ ...v, [key]: next }))} /></div>)}
+        {manualSpecs.filter(c => c[0] === "threshold").map(([key, label, min, max, step]) => <div className="kp-knob-control" key={key} data-target={key}>{beta && modMark(key)}<ControlCaption label={label} /><Knob name={`sampling ${label}`} min={min} max={max} step={step} value={manual[key]} onChange={next => setManual(v => ({ ...v, [key]: next }))} /></div>)}
       </section><div className="kp-title">WAVES</div>
         <div className="kp-wave-clock"><label>BPM <input aria-label="Wave tempo BPM" type="number" min={20} max={300} value={bpmDraft} onChange={e => setBpmDraft(e.target.value)} onBlur={() => { const next = Number(bpmDraft); if (bpmDraft.trim() && Number.isFinite(next)) { const tempo = clamp(next, 20, 300); setBpm(tempo); setBpmDraft(String(tempo)); } else setBpmDraft(String(bpm)); }} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label></div>
         {waves.map((w, i) => <div key={i} className="kp-wave" style={{ "--wave": colors[i] } as CSSProperties}><div className="kp-wavehead"><b>WAVE {i + 1}</b><button aria-label={`Enable wave ${i + 1}`} aria-controls={`kp-wave-body-${i}`} aria-expanded={w.on} aria-pressed={w.on} onClick={() => changeWave(i, { on: !w.on })}>{w.on ? "ON" : "OFF"}</button></div>
-          <div id={`kp-wave-body-${i}`} className="kp-wave-body" hidden={!w.on}><div className="kp-wave-shape-field" data-tooltip={`Wave ${i + 1} · ${w.shape}`}><svg viewBox="0 0 28 18" aria-hidden="true"><path d={w.shape === "sine" ? "M2 9C6-1 8-1 14 9S22 19 26 9" : w.shape === "triangle" ? "M2 14L8 4L14 14L20 4L26 14" : w.shape === "square" ? "M2 14V4H9V14H17V4H26V14" : w.shape === "ramp" ? "M2 14L13 4V14L26 4" : "M2 9L5 3L8 14L11 7L14 12L17 2L20 15L23 6L26 9"} /></svg><select className="kp-wave-shape" aria-label={`Wave ${i + 1} shape`} value={w.shape} onChange={e => changeWave(i, { shape: e.target.value as Shape })}>{(["sine", "triangle", "square", "noise", "ramp"] as Shape[]).map(shape => <option key={shape} value={shape} aria-label={shape}>{({ sine: "∿", triangle: "△", square: "⊓", noise: "≋", ramp: "↗" } as Record<Shape, string>)[shape]}</option>)}</select></div>{w.shape === "ramp" && <small className="kp-ramp-help">Full turn: AMP 1 · Angle modulation 100% · Angle 0°</small>}
+          <div id={`kp-wave-body-${i}`} className="kp-wave-body" hidden={!w.on}>{beta ? <div className="b2-shapes" role="radiogroup" aria-label={`Wave ${i+1} shape`}>
+            {(["sine","triangle","square","noise","ramp"] as const).map(shape =>
+              <label key={shape} title={shape[0].toUpperCase()+shape.slice(1)}>
+                <input type="radio" name={`wave-shape-${i}`} value={shape} aria-label={shape} checked={w.shape===shape} onChange={()=>changeWave(i,{shape})}/>
+                <svg viewBox="0 0 28 18" aria-hidden="true"><path d={shape === "sine" ? "M2 9C6-1 8-1 14 9S22 19 26 9" : shape === "triangle" ? "M2 14L8 4L14 14L20 4L26 14" : shape === "square" ? "M2 14V4H9V14H17V4H26V14" : shape === "ramp" ? "M2 14L13 4V14L26 4" : "M2 9L5 3L8 14L11 7L14 12L17 2L20 15L23 6L26 9"} /></svg>
+              </label>
+            )}
+          </div> : <div className="kp-wave-shape-field" data-tooltip={`Wave ${i + 1} · ${w.shape}`}><svg viewBox="0 0 28 18" aria-hidden="true"><path d={w.shape === "sine" ? "M2 9C6-1 8-1 14 9S22 19 26 9" : w.shape === "triangle" ? "M2 14L8 4L14 14L20 4L26 14" : w.shape === "square" ? "M2 14V4H9V14H17V4H26V14" : w.shape === "ramp" ? "M2 14L13 4V14L26 4" : "M2 9L5 3L8 14L11 7L14 12L17 2L20 15L23 6L26 9"} /></svg><select className="kp-wave-shape" aria-label={`Wave ${i + 1} shape`} value={w.shape} onChange={e => changeWave(i, { shape: e.target.value as Shape })}>{(["sine", "triangle", "square", "noise", "ramp"] as Shape[]).map(shape => <option key={shape} value={shape} aria-label={shape}>{({ sine: "∿", triangle: "△", square: "⊓", noise: "≋", ramp: "↗" } as Record<Shape, string>)[shape]}</option>)}</select></div>}{w.shape === "ramp" && <small className="kp-ramp-help">Full turn: AMP 1 · Angle modulation 100% · Angle 0°</small>}
           {w.shape === "noise" && <div className="kp-noise-config">
             <label>NOISE MODE<select aria-label={`Wave ${i + 1} noise mode`} value={w.noiseMode || "random"} onChange={e => changeWave(i, { noiseMode: e.target.value as "cycle" | "random" })}><option value="cycle">CYCLE · ASCENDING</option><option value="random">RANDOM · STEPPED</option></select></label>
             <label>OUTPUT<select aria-label={`Wave ${i + 1} noise output range`} value={w.noiseOutput || "full"} onChange={e => changeWave(i, { noiseOutput: e.target.value as "full" | "positive" | "negative" })}><option value="full">FULL · −N…+N</option><option value="positive">POSITIVE · 0…+N</option><option value="negative">NEGATIVE · −N…0</option></select></label>
@@ -1273,7 +1385,7 @@ export default function KineticPatchSynth() {
         {group === "grid" && <div className="kp-knob-row kp-repeat-row">{manualSpecs.filter(c => c[5] === "grid" && (repeatMode === "line" ? c[0] === "repeatCount" : repeatMode === "grid" ? c[0] !== "repeatCount" : false)).map(manualKnob)}{specs.filter(c => c[5] === "grid" && !["positionX", "positionY", "repeatScale"].includes(c[0]) && (repeatMode !== "single" || !["repeatSpacingX", "repeatSpacingY"].includes(c[0])) && (repeatMode !== "line" || c[0] !== "repeatSpacingY")).map(patchedKnob)}</div>}
         {group === "vertex" && (vertex === "glyph" || vertex === "custom") && patchInput("vertexScatter", "Vertex orientation scatter", <div className="kp-knob-control kp-vertex-extra"><span>Orientation scatter · ±°</span><Knob name="Orientation scatter · degrees" min={0} max={180} step={1} value={vertexScatter} onChange={setVertexScatter} /></div>)}
         {group === "vertex" && vertex === "line" && <div className="kp-knob-row">{manualSpecs.filter(c => c[0] === "lineLength").map(manualKnob)}</div>}
-      </section>)}</section>)}<section className="kp-type-tabs"><div className="kp-type-tablist" role="tablist" aria-label="Typography">{(["typography", "typography2"] as const).map((source, index) => <div className="kp-type-tab" key={source}><button id={`kp-type-tab-${index + 1}`} role="tab" aria-selected={typeTab === source} aria-controls={`kp-type-${index + 1}`} tabIndex={typeTab === source ? 0 : -1} onClick={() => setTypeTab(source)} onKeyDown={e => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) { e.preventDefault(); const next = e.key === "Home" ? "typography" : e.key === "End" ? "typography2" : source === "typography" ? "typography2" : "typography"; setTypeTab(next); document.getElementById(`kp-type-tab-${next === "typography" ? 1 : 2}`)?.focus(); } }}>TYPE {index + 1}</button><button aria-label={`Enable typography ${index + 1}`} aria-pressed={source === "typography" ? type1On : secondType.on} onClick={() => source === "typography" ? setType1On(on => !on) : setSecondType(t => ({ ...t, on: !t.on }))}>{(source === "typography" ? type1On : secondType.on) ? "ON" : "OFF"}</button></div>)}</div>{fontManager}<section className="kp-module kp-type-panel" id="kp-type-1" role="tabpanel" aria-labelledby="kp-type-tab-1" hidden={typeTab !== "typography"}>{type1On && <><textarea aria-label="Text" placeholder="Type here · Enter for a new line" value={text} onChange={e => setText(e.target.value)} rows={2} /><select aria-label="System font" value={font} onChange={e => setFont(e.target.value)}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><><select aria-label="Text alignment" value={textAlign} onChange={e => setTextAlign(e.target.value as typeof textAlign)}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Typography kerning" value={kerning} onChange={e => setKerning(e.target.value as typeof kerning)}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select></><div className="kp-knob-row kp-font-row">{(["x","y","rotation"] as const).map(key=>{const spec=key==="rotation"?["Rotation · °",-180,180,1] as const:key==="x"?["Position X · %",-100,100,.1] as const:["Position Y · %",-100,100,.1] as const;return <div className="kp-knob-control" key={key}><ControlCaption label={spec[0]}/><Knob name={`Typography 1 ${spec[0]}`} min={spec[1]} max={spec[2]} step={spec[3]} value={type1Transform[key]} onChange={v=>setType1Transform(t=>({...t,[key]:v}))}/></div>})}{specs.filter(c => c[5] === "typography").map(patchedKnob)}{manualSpecs.filter(c => c[5] === "typography").map(manualKnob)}<div className="kp-knob-control"><span className="kp-icon-caption" data-tooltip="Line height · em"><span aria-hidden="true">↕≡</span><span className="kp-sr-only">Line height · em</span></span><Knob name="Typography line spacing" min={.5} max={3} step={.05} value={lineHeight} onChange={setLineHeight} /></div></div></>}</section><section className="kp-module kp-type-panel" id="kp-type-2" role="tabpanel" aria-labelledby="kp-type-tab-2" hidden={typeTab !== "typography2"}>{secondType.on && <><textarea aria-label="Second text" rows={2} value={secondType.text} onChange={e => setSecondType(t => ({ ...t, text: e.target.value }))} /><select aria-label="Second typography font" value={secondType.font} onChange={e => setSecondType(t => ({ ...t, font: e.target.value }))}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><select aria-label="Second text alignment" value={secondType.align} onChange={e => setSecondType(t => ({ ...t, align: e.target.value as SecondType["align"] }))}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Second typography kerning" value={secondType.kerning} onChange={e => setSecondType(t => ({ ...t, kerning: e.target.value as SecondType["kerning"] }))}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select><input type="color" aria-label="Second text ink" value={secondType.ink} onChange={e => setSecondType(t => ({ ...t, ink: e.target.value }))} /><div className="kp-knob-row kp-font-row">{([["size", "Size · % canvas", 5, 75, .5], ["weight", "Weight", 100, 900, 10], ["tracking", "Tracking · % em", -10, 30, .1], ["lineHeight", "Line spacing · em", .5, 3, .05], ["x", "Position X · %", -100, 100, .1], ["y", "Position Y · %", -100, 100, .1], ["rotation","Rotation · °",-180,180,1]] as const).map(([key, label, min, max, step]) => patchInput(({ size: "secondSize", weight: "secondWeight", tracking: "secondTracking", lineHeight: "secondLineHeight", x: "secondX", y: "secondY", rotation: "secondRotation" } as const)[key], `Typography 2 ${label}`, <div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`Typography 2 ${label}`} min={min} max={max} step={step} value={secondType[key]} onChange={value => setSecondType(t => ({ ...t, [key]: value }))} /></div>))}</div></>}</section></section><section className="kp-module"><div className="kp-modulehead"><h2>CANVAS</h2></div><button onClick={() => setVideoPatches(videoDefaults)}>DEFAULT ROUTE</button>{imageLayerPanel}</section></div></section>
+      </section>)}</section>)}<section className="kp-type-tabs"><div className="kp-type-tablist" role="tablist" aria-label="Typography">{(["typography", "typography2"] as const).map((source, index) => <div className="kp-type-tab" key={source}><button id={`kp-type-tab-${index + 1}`} role="tab" aria-selected={typeTab === source} aria-controls={`kp-type-${index + 1}`} tabIndex={typeTab === source ? 0 : -1} onClick={() => setTypeTab(source)} onKeyDown={e => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) { e.preventDefault(); const next = e.key === "Home" ? "typography" : e.key === "End" ? "typography2" : source === "typography" ? "typography2" : "typography"; setTypeTab(next); document.getElementById(`kp-type-tab-${next === "typography" ? 1 : 2}`)?.focus(); } }}>TYPE {index + 1}</button><button aria-label={`Enable typography ${index + 1}`} aria-pressed={source === "typography" ? type1On : secondType.on} onClick={() => source === "typography" ? setType1On(on => !on) : setSecondType(t => ({ ...t, on: !t.on }))}>{(source === "typography" ? type1On : secondType.on) ? "ON" : "OFF"}</button></div>)}</div>{fontManager}<section className="kp-module kp-type-panel" id="kp-type-1" role="tabpanel" aria-labelledby="kp-type-tab-1" hidden={typeTab !== "typography"}>{type1On && <><textarea aria-label="Text" placeholder="Type here · Enter for a new line" value={text} onChange={e => setText(e.target.value)} rows={2} /><select aria-label="System font" value={font} onChange={e => setFont(e.target.value)}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><><select aria-label="Text alignment" value={textAlign} onChange={e => setTextAlign(e.target.value as typeof textAlign)}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Typography kerning" value={kerning} onChange={e => setKerning(e.target.value as typeof kerning)}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select></><div className="kp-knob-row kp-font-row">{(["x","y","rotation"] as const).map(key=>{const spec=key==="rotation"?["Rotation · °",-180,180,1] as const:key==="x"?["Position X · %",-100,100,.1] as const:["Position Y · %",-100,100,.1] as const;return <div className="kp-knob-control" key={key}><ControlCaption label={spec[0]}/><Knob name={`Typography 1 ${spec[0]}`} min={spec[1]} max={spec[2]} step={spec[3]} value={type1Transform[key]} onChange={v=>setType1Transform(t=>({...t,[key]:v}))}/></div>})}{specs.filter(c => c[5] === "typography").map(patchedKnob)}{manualSpecs.filter(c => c[5] === "typography").map(manualKnob)}<div className="kp-knob-control" data-target="lineHeight">{beta && modMark("lineHeight")}<span className="kp-icon-caption" data-tooltip="Line height · em"><span aria-hidden="true">↕≡</span><span className="kp-sr-only">Line height · em</span></span><Knob name="Typography line spacing" min={.5} max={3} step={.05} value={lineHeight} onChange={setLineHeight} /></div></div></>}</section><section className="kp-module kp-type-panel" id="kp-type-2" role="tabpanel" aria-labelledby="kp-type-tab-2" hidden={typeTab !== "typography2"}>{secondType.on && <><textarea aria-label="Second text" rows={2} value={secondType.text} onChange={e => setSecondType(t => ({ ...t, text: e.target.value }))} /><select aria-label="Second typography font" value={secondType.font} onChange={e => setSecondType(t => ({ ...t, font: e.target.value }))}><option value="system-ui, sans-serif">SYSTEM SANS</option><option value="ui-serif, Georgia, serif">SYSTEM SERIF</option><option value="ui-monospace, monospace">SYSTEM MONO</option>{customFonts.map(f => <option key={f.id} value={fontFamily(f.id)}>{f.name}</option>)}</select><select aria-label="Second text alignment" value={secondType.align} onChange={e => setSecondType(t => ({ ...t, align: e.target.value as SecondType["align"] }))}><option value="left">ALIGN LEFT</option><option value="center">ALIGN CENTRE</option><option value="right">ALIGN RIGHT</option></select><select aria-label="Second typography kerning" value={secondType.kerning} onChange={e => setSecondType(t => ({ ...t, kerning: e.target.value as SecondType["kerning"] }))}><option value="none">KERNING OFF</option><option value="normal">KERNING NATIVE</option><option value="optical">KERNING OPTICAL</option></select><input type="color" aria-label="Second text ink" value={secondType.ink} onChange={e => setSecondType(t => ({ ...t, ink: e.target.value }))} /><div className="kp-knob-row kp-font-row">{([["size", "Size · % canvas", 5, 75, .5], ["weight", "Weight", 100, 900, 10], ["tracking", "Tracking · % em", -10, 30, .1], ["lineHeight", "Line spacing · em", .5, 3, .05], ["x", "Position X · %", -100, 100, .1], ["y", "Position Y · %", -100, 100, .1], ["rotation","Rotation · °",-180,180,1]] as const).map(([key, label, min, max, step]) => patchInput(({ size: "secondSize", weight: "secondWeight", tracking: "secondTracking", lineHeight: "secondLineHeight", x: "secondX", y: "secondY", rotation: "secondRotation" } as const)[key], `Typography 2 ${label}`, <div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`Typography 2 ${label}`} min={min} max={max} step={step} value={secondType[key]} onChange={value => setSecondType(t => ({ ...t, [key]: value }))} /></div>))}</div></>}</section></section><section className="kp-module"><div className="kp-modulehead"><h2>CANVAS</h2></div><button onClick={() => setVideoPatches(videoDefaults)}>DEFAULT ROUTE</button>{imageLayerPanel}</section></div></section>
 
     </div></div>
     <aside className="kp-left-bay" aria-label="Patch bay">
@@ -1283,7 +1395,7 @@ export default function KineticPatchSynth() {
       {!bayCollapsed && <div className="kp-bay-scroll">
         <details open><summary>01　ROUTING</summary>
           {chainEditor}
-          <details className="kp-connections"><summary>CONNECTIONS · {videoPatches.length}</summary>
+          <details className="kp-connections"><summary>{beta ? "ADVANCED ROUTING" : "CONNECTIONS"} · {videoPatches.length}</summary>
             {([...videoModules,"canvas"] as VideoTarget[]).map(target => {
               const inputs = videoPatches.filter(p => p.target === target);
               return <div key={target} className="kp-route-row"><span>{routeLabels[target]}</span>
@@ -1308,13 +1420,20 @@ export default function KineticPatchSynth() {
             <button aria-pressed={effectsBank} onClick={() => setEffectsBank(true)}>MODULES</button>
             <button aria-pressed={assignedOnly} onClick={() => setAssignedOnly(v => !v)}>ASSIGNED ONLY</button>
           </div>
+          {beta && effectsBank && <div className="b2-signals">
+            <button disabled={rendering || recording} aria-pressed={reactive} onClick={()=>setReactive(v=>!v)}>{reactive ? "VISUAL SIGNALS" : "KNOB SIGNALS"} ⇄</button>
+            <p>{reactive ? "FB persistence · SMP density · MOT frame change · VTX coverage" : "Original module averages and feedback"}</p>
+          </div>}
           <div className="kp-matrix" style={{gridTemplateColumns:"minmax(0,1fr) repeat("+bank.length+", 40px)"}}>
             <b>DESTINATION</b>{bank.map(i => <b key={i} title={sourceNames[i]} style={{color:colors[i]}}>{shortNames[i]}</b>)}
-            {visibleTargets.map(key => {
-              const name = targetTitle(key);
+            {visibleTargets.map((key,index) => {
+              const [section,label] = destinationLabels[key];
+              const startsGroup = beta && (index === 0 || destinationLabels[visibleTargets[index-1]][0] !== section);
+              const name = beta ? section+" / "+label : targetTitle(key);
               const active = patches.find(p => p.target === key && p.id === editCell && bank.includes(p.wave));
               return <div className="kp-matrix-row" key={key}>
-                <span>{name}</span>
+                {startsGroup && <h3 className="b2-group">{section}</h3>}
+                <span>{beta ? label : name}</span>
                 {bank.map(wave => {
                   const p = patches.find(item => item.target === key && item.wave === wave);
                   return <button key={wave} aria-label={sourceNames[wave]+" to "+name+(p ? " "+p.amount+"%" : " add")} aria-expanded={!!p && p.id === editCell} disabled={!p && patches.length >= 100}
