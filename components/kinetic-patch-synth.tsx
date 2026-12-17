@@ -1200,7 +1200,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     <small className="kp-chain-hint">Drag or use ↑ ↓ to reorder</small>
     {chainError&&<p role="alert" className="kp-chain-error">{chainError}</p>}
     {videoChain===null?<div className="kp-chain-repair">
-      <span>Edit branching routes in Connections below.</span>
+      <span>Edit branching routes in {beta ? "Advanced Routing" : "Connections"} below.</span>
     </div>:<>
       <div className="kp-chain-start">TYPE {chainTab==="typography"?"1":"2"} {videoPatches.some(p=>p.source===chainTab)?"· CONNECTED":"· NOT CONNECTED"}</div>
       {!videoPatches.some(p=>p.source===chainTab)&&<button className="kp-chain-connect" onClick={()=>setVideoChain(videoChain)}>CONNECT TYPE {chainTab==="typography"?"1":"2"} → CANVAS</button>}
@@ -1395,7 +1395,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
       {!bayCollapsed && <div className="kp-bay-scroll">
         <details open><summary>01　ROUTING</summary>
           {chainEditor}
-          <details className="kp-connections"><summary>CONNECTIONS · {videoPatches.length}</summary>
+          <details className="kp-connections"><summary>{beta ? "ADVANCED ROUTING" : "CONNECTIONS"} · {videoPatches.length}</summary>
             {([...videoModules,"canvas"] as VideoTarget[]).map(target => {
               const inputs = videoPatches.filter(p => p.target === target);
               return <div key={target} className="kp-route-row"><span>{routeLabels[target]}</span>
