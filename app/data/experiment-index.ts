@@ -5,6 +5,7 @@ type ExperimentIndexDetails = {
 
 // Dates track the introduction and subsequent updates or archival in Playground.
 export const experimentIndexDetails: Record<string, ExperimentIndexDetails> = {
+  "k-tic-synth-beta-02": { description: "Let the movement of type control the synth.", created: "2026-12-18", lastUpdated: "2026-12-18" },
   "cell-field": { description: "Compose fields of cells that grow, merge and reshape.", created: "2026-11-18", lastUpdated: "2026-11-18" },
   "grid-delay-machine": { description: "Delay and warp moving type through a grid.", created: "2026-11-12", lastUpdated: "2026-11-14" },
   "music-that-travels": { description: "Discover where a record collection connects.", created: "2026-11-07", lastUpdated: "2026-11-13" },

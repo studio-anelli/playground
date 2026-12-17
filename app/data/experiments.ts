@@ -14,6 +14,16 @@ export type Experiment = {
 
 const experimentCatalog: Experiment[] = [
   {
+    id: "REC-15",
+    slug: "k-tic-synth-beta-02",
+    title: "K-TIC-SYNTH β02",
+    kind: "experiment",
+    status: "public",
+    year: "2026",
+    tags: ["kinetic type", "reactive modulation", "patch matrix"],
+    summary: "Use the density, coverage and movement of animated type to control the synth.",
+  },
+  {
     id: "REC-14",
     slug: "cell-field",
     title: "Cell Field",
