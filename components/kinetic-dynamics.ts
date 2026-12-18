@@ -14,8 +14,8 @@ export type Dynamics = {
 type Link = Dynamics & { target:string; wave:number; amount:number };
 export const canScope = (p:Link) => p.wave < 3 && ["positionX","positionY","repeatAngle","repeatScale","opacity","fontSize","weight","tracking","secondSize","secondWeight","secondTracking","secondX","secondY","secondRotation","step","jitter","samplingThicknessX","samplingThicknessY","stripSpacing","vertexSize","vertexSpacing","vertexScatter","vertexRotation","repeatSpacingX","repeatSpacingY","inkHue","inkMix"].includes(p.target);
 export const isLocal = (p:Link) => canScope(p) && (p.scope === "Line" || p.scope === "Word" || p.scope === "Letter");
-// Neutral distribution must retain Global's spatial sampling and render order.
-export const distributed = (p:Link) => isLocal(p) && ((p.spread??45)!==0 || !!p.amplitude || (!!p.falloff && p.falloff!=="None"));
+// Rotation keeps the selected pivot even when all groups are in sync.
+export const distributed = (p:Link) => isLocal(p) && (p.target==="repeatAngle" || p.target==="secondRotation" || (p.spread??45)!==0 || !!p.amplitude || (!!p.falloff && p.falloff!=="None"));
 export function parseDynamics(p:Record<string,unknown>):Dynamics {
   if (p.scope === undefined) return {};
   const scope = scopes.find(s=>s===p.scope);
@@ -81,7 +81,7 @@ function motion(links:Link[],index:number,count:number,waves:Wave[],phases:numbe
   return {values,
     dx:(delta("positionX",-100,100)+delta("secondX",-100,100)+offset*delta("repeatSpacingX",0,100))*width/100,
     dy:(delta("positionY",-100,100)+delta("secondY",-100,100)+offset*delta("repeatSpacingY",0,100))*height/100,
-    rotation:(delta("repeatAngle",-180,180)+delta("secondRotation",-180,180))*Math.PI/180,
+    rotation:(v("repeatAngle")+v("secondRotation"))*Math.PI,
     scale:ratio("repeatScale",5,200)*ratio(size,5,75),
   };
 }
