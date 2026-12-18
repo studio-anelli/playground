@@ -1297,7 +1297,27 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     const spec = specs.find(s => s[0] === key);
     return spec ? routeLabels[spec[5]] + " / " + spec[1].split(" ·")[0] : key.replace(/^second/, "Type 2").replace(/([A-Z])/g," $1");
   };
-  const visibleTargets = (beta ? orderedTargets : modulationTargets).filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
+  // Follow the selected modes, never the instantaneous wave-driven switches.
+  // Only filter the view so hidden links survive mode changes and preset exports.
+  const availableTarget = (key: Target) => {
+    switch (key) {
+      case "vertexRotation": return vertex !== "dot";
+      case "vertexScatter": return vertex === "glyph" || vertex === "custom";
+      case "lineLength": return vertex === "line";
+      case "samplingThicknessX": return samplingMode !== "y";
+      case "samplingThicknessY": return samplingMode !== "x";
+      case "stripSpacing": return samplingMode !== "xy";
+      case "repeatCount": return repeatMode === "line";
+      case "repeatSpacingX": return repeatMode !== "single";
+      case "repeatSpacingY":
+      case "repeatColumns":
+      case "repeatRows": return repeatMode === "grid";
+      case "feedbackRefresh": return feedbackTiming !== "sync";
+      default: return true;
+    }
+  };
+  const visibleTargets = (beta ? orderedTargets.filter(availableTarget) : modulationTargets)
+    .filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
   const setDynamics = (id:string, update:Dynamics) => setPatches(all=>all.map(p=>p.id===id ? {...p,...update} : p));
   const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
   const patchInput = (key: Target, label: string, content: ReactNode) => <div aria-label={label} role="group" className="kp-control kp-extra-control" data-target={key} key={key}>
