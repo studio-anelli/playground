@@ -2,7 +2,7 @@ import { svgAtlasLayout } from "./kinetic-svg-quality";
 /** GPU image passes. Typography and cached glyph atlas use browser font rasterisation. */
 export type GPUStamp = { x: number; y: number; px: number; py: number; size: number; scaleX?: number; scaleY?: number; angle?: number };
 export type GPUFrame = { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number };
-export function createKineticGPU() {
+export function createKineticGPU(rotatePrimitives = false) {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
   if (!gl) { console.warn("K-TIC-SYNTH: WebGL2 unavailable; using Canvas2D"); return null; }
@@ -49,7 +49,7 @@ void main(){
  atlasUV=vec2(0);
  if(shape==4){offset=corner*size*atlasCell/atlasEm;uint rank=texelFetch(accepted,ivec2(gl_InstanceID%acceptedWidth,gl_InstanceID/acceptedWidth),0).r;float index=float((max(rank,1u)-1u)%uint(glyphCount));atlasUV=(vec2(mod(index,atlasGrid.x),floor(index/atlasGrid.x))+corner+0.5)/atlasGrid;}
  offset*=stampScale*instanceScale;
- if(shape==4){float c=cos(rotation),s=sin(rotation);offset=vec2(c*offset.x-s*offset.y,s*offset.x+c*offset.y);}
+ if(${rotatePrimitives ? "rotation!=0.0" : "shape==4"}){float c=cos(rotation),s=sin(rotation);offset=vec2(c*offset.x-s*offset.y,s*offset.x+c*offset.y);}
  vec2 pixel=position+offset;
  gl_Position=vec4(pixel/resolution*vec2(2.0,-2.0)+vec2(-1.0,1.0),0.0,1.0);
 }`;
