@@ -7,6 +7,7 @@ const homeTitles: Record<string, string> = {
   "grid-delay-machine": "MEM‑FLD",
   "music-that-travels": "Music that travels",
   "durf-dots": "●●●",
+  "k-tic-synth-beta-02": "K-tic-synth β02",
   "k-tic-synth": "K-tic-synth",
   "font-drawing": "Low/fi world",
   "kinetic-composer": "GR_D",
