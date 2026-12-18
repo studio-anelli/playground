@@ -677,7 +677,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
             if (!knob) return;
             if (!patchIndex[target].length) {
               for (const prop of ["--mod-start","--mod-end","--mod-color","--live-angle"]) knob.style.removeProperty(prop);
-              continue;
+              return;
             }
             const sum = modulationSum(target);
             const reach = patchIndex[target].reduce((v,p)=>v+Math.abs(p.amount)/200,0);
