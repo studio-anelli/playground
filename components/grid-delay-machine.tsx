@@ -4,7 +4,7 @@ import "./grid-delay.css";
 import {recordCanvas} from "./kinetic-recording";
 import {renderVideo} from "./kinetic-video-render";
 import {usePlaygroundScan} from "./playground-scan";
-import GridDelayKnob from "./grid-delay-knob";
+import GridDelayKnob, {type DialMarks} from "./grid-delay-knob";
 import GridDelayPatchBay, {WaveRack,type DelayWave,type DelayPatch,type DelayTarget,type DelayInputGains,knownTargets,beatDivisions,divisionBeats,syncSeconds,type BeatDivision} from "./grid-delay-patch-bay";
 import {createDelayGPU, type DelayGPU, type DelayQuality} from "./grid-delay-gpu";
 import {parseGridDelayPreset, type GridDelayPreset} from "./grid-delay-preset";
@@ -148,13 +148,14 @@ function outputSize(aspect:number,resolution:number):OutputSize{
  const even=(value:number)=>Math.max(2,Math.round(value/2)*2);
  return {width:even(resolution*Math.min(1,aspect)),height:even(resolution*Math.min(1,1/aspect))};
 }
-function Control({name,value,onChange,marks}:{marks:string[];name:Param;value:number;onChange:(n:number)=>void}){const [label,min,max,step,unit]=specs[name];return <GridDelayKnob marks={marks} name={label} min={min} max={max} step={step} value={value} unit={unit} onChange={onChange}/>}
+function Control({name,value,onChange,marks}:{marks?:DialMarks;name:Param;value:number;onChange:(n:number)=>void}){const [label,min,max,step,unit]=specs[name];return <GridDelayKnob marks={marks} name={label} min={min} max={max} step={step} value={value} unit={unit} onChange={onChange}/>}
 
 function Buttons<T extends string>({values,selected,onSelect}:{values:readonly T[];selected:T;onSelect:(v:T)=>void}){return <div className="gd-pills">{values.map(v=><button type="button" key={v} className={selected===v?"selected":""} onClick={()=>onSelect(v)}>{v}</button>)}</div>}
 export default function GridDelayMachine(){
  const artwork=useRef<HTMLDivElement>(null);
  const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),presetFile=useRef<HTMLInputElement>(null),image=useRef<HTMLImageElement|null>(null);
  const scan=usePlaygroundScan(()=>{dirtyRef.current=true});
+ const meters=useRef(new Map<string,{node:SVGGElement;ready:boolean}>());
  const settingsRef=useRef(defaults),oscRef=useRef<DelayWave[]>([{shape:"sine",rate:.01,depth:75,phase:0,enabled:true},{shape:"triangle",rate:.13,depth:65,phase:0,enabled:true},{shape:"sine",rate:1.08,depth:62,phase:0,enabled:true}]),patchRef=useRef<DelayPatch[]>([{id:"c2-inkHue",wave:2,target:"inkHue",amount:100}]);
  const visualRef=useRef<{ink:string;background:string;blend:BlendMode}>({ink:"#0533ff",background:"#000000",blend:"source-over"}),linkedRef=useRef(true);
  const motionRef=useRef<Motion>("scale"),patternRef=useRef<Pattern>("radial"),textRef=useRef("play"),fontRef=useRef("Arial, Helvetica, sans-serif"),alignRef=useRef<TextAlign>("center"),vAlignRef=useRef<VerticalAlign>("middle"),deformRef=useRef<DeformMode>("pinch"),playingRef=useRef(true),gridRef=useRef(false);
@@ -471,7 +472,7 @@ export default function GridDelayMachine(){
   output.addEventListener("webglcontextrestored",contextRestored);
   if(stage.current)observer.observe(stage.current);
   resize();
-  function modulated(t:number){
+  function modulated(t:number,peak:-1|0|1=0){
    const p={...settingsRef.current,inkHue:0,bgHue:0,blendOffset:0,
     globalStrength:globalRef.current.strength,
     globalSize:globalRef.current.size,
@@ -487,7 +488,7 @@ export default function GridDelayMachine(){
     // Fine control around zero, with target-specific ranges. A full-strength
     // cable no longer sweeps an entire parameter range in a single cycle.
     const amount=Math.sign(cable.amount)*Math.pow(Math.abs(cable.amount)/100,1.5);
-    const delta=oscValue(o,t,beatClock)*o.depth/100*amount*(patchGainRef.current[cable.target]??1);
+    const delta=(peak ? peak*o.depth/100*Math.abs(amount) : oscValue(o,t,beatClock)*o.depth/100*amount)*(patchGainRef.current[cable.target]??1);
     switch(cable.target){
      case "scale":p.scale=clamp(p.scale*(1+delta*.2),10,400);break;
      case "delay":p.delay=clamp(p.delay+delta*.7,0,5);break;
@@ -641,6 +642,26 @@ export default function GridDelayMachine(){
     clock+=delta*speed;beatClock+=delta*speed*bpmRef.current/60;accumulator+=delta*speed;
    }
    const p=modulated(clock);
+   // Use the same transfer function for both range limits and the live position.
+   // React reattaches the meters on settings changes, so only the dot moves per frame.
+   if(!exportFrame&&meters.current.size){
+    let low:typeof p|undefined,high:typeof p|undefined;
+    for(const [key,meter] of meters.current){
+     const target=key as keyof typeof p;
+     const {node}=meter;
+     const min=Number(node.dataset.min),span=Number(node.dataset.max)-min;
+     const fraction=(v:number)=>clamp((v-min)/span,0,1);
+     if(!meter.ready){
+      low??=modulated(clock,-1);high??=modulated(clock,1);
+      const start=fraction(low[target]),end=fraction(high[target]);
+      const arc=node.querySelector("circle")!;
+      arc.setAttribute("transform","rotate("+(135+270*start)+" 32 32)");
+      arc.setAttribute("stroke-dasharray",Math.max(0,end-start)*270+" 360");
+      meter.ready=true;
+     }
+     node.lastElementChild!.setAttribute("transform","rotate("+(270*fraction(p[target])-135)+" 32 32)");
+    }
+   }
    if(!exportFrame&&scan.getInput()==="source"){
     makeSource(clock,p);
     scan.draw(now,source,rotateHue(visualRef.current.background,p.bgHue));
@@ -755,7 +776,15 @@ export default function GridDelayMachine(){
    gpu?.dispose();
   };
  },[]);
- const marks=(key:string)=>["#3875ff","#ef3d32","#ffd528"].filter((_,i)=>patches.some(p=>p.wave===i&&p.target===key));
+ const marks=(key:string):DialMarks|undefined=>{
+  const grid=linked&&(key==="columns"||key==="rows");
+  const colors=["#3875ff","#ef3d32","#ffd528"].filter((_,i)=>patches.some(p=>p.wave===i&&(p.target===key||(grid&&(p.target==="columns"||p.target==="rows")))));
+  if(!colors.length)return;
+  return {colors,attach(node){
+   if(node)meters.current.set(key,{node,ready:false});
+   else meters.current.delete(key);
+  }};
+ };
  const control=(k:Param)=><Control marks={marks(k)} key={k} name={k} value={params[k]} onChange={v=>change(k,v)}/>;
  return <main className="gd-machine" style={{"--gd-paper":"#edeae3"} as CSSProperties}>
   <header className="gd-top" inert={exportJob==="render"||exportJob==="png"}><a href="/" className="gd-back" aria-label="Back to Playground index">← Experiments</a><strong title="Memory field">MEM‑FLD <span> / REC-13</span></strong><div className="gd-top-actions"><button aria-expanded={open} aria-controls="gd-controls-panel" onClick={()=>setOpen(v=>!v)}>{open?"Hide panel":"Show panel"}</button><button onClick={async()=>{if(!stage.current)return;if(!document.fullscreenElement){await stage.current.requestFullscreen();setFullscreen(true)}else{await document.exitFullscreen();setFullscreen(false)}}}>{fullscreen?"Exit fullscreen":"Fullscreen ↗"}</button></div></header>

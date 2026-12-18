@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties,type PointerEvent} from "react";
 
-type Props={marks?:string[];name:string;value:number;min:number;max:number;step:number;unit?:string;onChange:(value:number)=>void;accent?:string;compact?:boolean};
+export type DialMarks={colors:string[];attach:(node:SVGGElement|null)=>void};
+type Props={marks?:DialMarks;name:string;value:number;min:number;max:number;step:number;unit?:string;onChange:(value:number)=>void;accent?:string;compact?:boolean};
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,accent,marks,compact=false}:Props){
  const ref=useRef<{pointer:number;y:number;raw:number}|null>(null);
@@ -32,7 +33,7 @@ export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,
  const marker=(radius:number)=>({x:32+radius*Math.sin(radians),y:32-radius*Math.cos(radians)});
  const markerInner=marker(10),markerOuter=marker(19);
  return <div className={"gd-knob-control"+(compact?" gd-knob-compact":"")+(dragging?" is-dragging":"")} style={accent?{"--gd-knob-accent":accent} as CSSProperties:undefined}>
-  {marks?.length ? <span className="mf-marks" aria-hidden="true">{marks.map(color=><i key={color} style={{background:color}}/>)}</span> : null}
+  {marks?.colors.length ? <span className="mf-marks" aria-hidden="true">{marks.colors.map(color=><i key={color} style={{background:color}}/>)}</span> : null}
   <div className="gd-knob-label" title="Drag up/down to adjust · Shift fine · Option ultra fine" onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={()=>{ref.current=null;setDragging(false)}} onLostPointerCapture={()=>{ref.current=null;setDragging(false)}} onDoubleClick={()=>{input.current?.focus();input.current?.select()}}>{name}</div>
   <button className="gd-knob-dial" type="button" role="slider" aria-label={name} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} title="Drag up/down · Shift fine · Option ultra fine · Double click to enter a value"
    style={{"--gd-knob-angle":angle+"deg"} as CSSProperties}
@@ -47,6 +48,10 @@ export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,
     <circle cx="32" cy="32" r="26" className="gd-knob-fill" strokeDasharray={`${122.52*pct} 163.36`} transform="rotate(135 32 32)"/>
     <circle cx="32" cy="32" r="20" className="gd-knob-face"/>
     <line x1={markerInner.x} y1={markerInner.y} x2={markerOuter.x} y2={markerOuter.y} className="gd-knob-pointer"/>
+    {marks&&<g ref={marks.attach} data-min={min} data-max={max} pointerEvents="none">
+     <circle cx="32" cy="32" r="30" fill="none" stroke={marks.colors[0]} strokeWidth="2" pathLength="360" strokeDasharray="0 360"/>
+     <circle cx="32" cy="2" r="3" fill="#fffdf5" stroke="#1b1b19" strokeWidth="1"/>
+    </g>}
    </svg>
   </button>
   <div className="gd-knob-readout"><input ref={input} type="number" min={min} max={max} step={step} value={editing?draft:String(value)} aria-label={name+" exact value"} onFocus={()=>{setEditing(true);setDraft(String(value))}} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft.trim()!=="")commit(Number(draft));setEditing(false)}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setDraft(String(value));e.currentTarget.blur()}}}/><span>{unit}</span></div>
