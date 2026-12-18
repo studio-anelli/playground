@@ -1,9 +1,9 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties,type PointerEvent} from "react";
 
-type Props={name:string;value:number;min:number;max:number;step:number;unit?:string;onChange:(value:number)=>void;accent?:string;compact?:boolean};
+type Props={marks?:string[];name:string;value:number;min:number;max:number;step:number;unit?:string;onChange:(value:number)=>void;accent?:string;compact?:boolean};
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
-export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,accent,compact=false}:Props){
+export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,accent,marks,compact=false}:Props){
  const ref=useRef<{pointer:number;y:number;raw:number}|null>(null);
  const input=useRef<HTMLInputElement>(null);
  const [dragging,setDragging]=useState(false);
@@ -32,6 +32,7 @@ export default function GridDelayKnob({name,value,min,max,step,unit="",onChange,
  const marker=(radius:number)=>({x:32+radius*Math.sin(radians),y:32-radius*Math.cos(radians)});
  const markerInner=marker(10),markerOuter=marker(19);
  return <div className={"gd-knob-control"+(compact?" gd-knob-compact":"")+(dragging?" is-dragging":"")} style={accent?{"--gd-knob-accent":accent} as CSSProperties:undefined}>
+  {marks?.length ? <span className="mf-marks" aria-hidden="true">{marks.map(color=><i key={color} style={{background:color}}/>)}</span> : null}
   <div className="gd-knob-label" title="Drag up/down to adjust · Shift fine · Option ultra fine" onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={()=>{ref.current=null;setDragging(false)}} onLostPointerCapture={()=>{ref.current=null;setDragging(false)}} onDoubleClick={()=>{input.current?.focus();input.current?.select()}}>{name}</div>
   <button className="gd-knob-dial" type="button" role="slider" aria-label={name} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} title="Drag up/down · Shift fine · Option ultra fine · Double click to enter a value"
    style={{"--gd-knob-angle":angle+"deg"} as CSSProperties}
