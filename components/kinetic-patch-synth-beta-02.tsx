@@ -1,5 +1,5 @@
 "use client";
-import { canScope, isLocal, parseDynamics, drawDynamics, scopes, distributions, type Dynamics } from "./kinetic-dynamics";
+import { canScope, isLocal, distributed, parseDynamics, drawDynamics, scopes, distributions, type Dynamics } from "./kinetic-dynamics";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Grid3X3, Settings2, SlidersHorizontal, SlidersVertical, Link as LinkIcon, BookType, Blend, Shuffle, MoveHorizontal, MoveVertical, Scaling, BetweenHorizontalStart, BetweenVerticalStart, RotateCw, Copy, Columns3, Rows3 } from "lucide-react";
@@ -622,8 +622,8 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         const sampleVisual = useVisual && !s.paused && s.patches.some(p=>p.wave>=3) && useVisual.due(now,keyNow);
         const field = (i: number, x: number, y: number) => { if (i === 3) return s.modes.feedback ? feedbackSignal : 0; if (i >= 4) return s.modes[(["sampling", "grid", "vertex"] as const)[i - 4]] ? moduleSignals[i - 4] : 0; return sampleWave(s.waves, phases, i, x, y); };
         const signals = [...s.waves.map((_, i) => field(i, .5, .5)), s.modes.feedback ? feedbackSignal : 0, ...moduleSignals], mod = { ...s.values };
-        const localLinks = s.patches.filter(p => isLocal(p) && p.amount !== 0 && s.waves[p.wave].on);
-        const globalLinks = s.patches.filter(p => !isLocal(p));
+        const localLinks = s.patches.filter(p => distributed(p) && p.amount !== 0 && s.waves[p.wave].on);
+        const globalLinks = s.patches.filter(p => !distributed(p));
         const patchIndex = indexModulation(modulationTargets, globalLinks);
         const at = (target: typeof specs[number][0], x: number, y: number, glyph?: Glyph) => {
           const spec = targetSpecs[target];
@@ -652,7 +652,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
             const manualKey = key as keyof typeof s.manual;
             s.manual[manualKey] = modNumeric(key, s.manual[manualKey]);
           } else if (key.startsWith("second")) {
-            const secondKeys = { secondSize: "size", secondWeight: "weight", secondX: "x", secondY: "y", secondTracking: "tracking", secondLineHeight: "lineHeight" } as const;
+            const secondKeys = { secondSize: "size", secondWeight: "weight", secondX: "x", secondY: "y", secondRotation: "rotation", secondTracking: "tracking", secondLineHeight: "lineHeight" } as const;
             const secondKey = secondKeys[key as keyof typeof secondKeys];
             if (secondKey) s.secondType[secondKey] = modNumeric(key, s.secondType[secondKey]);
           } else if (key === "samplingThicknessX") s.samplingThicknessX = modNumeric(key, s.samplingThicknessX);
@@ -851,7 +851,10 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         const hue=modulationSum("inkHue"), mix=modulationSum("inkMix");
         const colourSignal=(key:Target)=>s.patches.some(p=>p.target===key && p.amount!==0 && (p.wave>=3 || s.waves[p.wave].on));
         const mixOn=colourSignal("inkMix"), colour=mixOn||colourSignal("inkHue");
-        const paint={second:false,weight,ink:s.ink,ink2:s.ink2,hue,mix,mixOn:mixOn||s.bicolour,colour,cache:glyphCache,scratch};
+        const base={...mod,tracking:s.manual.tracking,secondTracking:s.secondType.tracking,
+          secondSize:s.secondType.size,secondRotation:s.secondType.rotation,secondX:s.secondType.x,secondY:s.secondType.y};
+        const scopedOpacity=localLinks.some(p=>p.target==="opacity");
+        const paint={base,second:false,weight,ink:s.ink,ink2:s.ink2,hue,mix,mixOn:mixOn||s.bicolour,colour,cache:glyphCache,scratch};
         const dynamic = colour || localLinks.length>0;
         const primaryGlyphs = s.type1On && dynamic
           ? drawDynamics(typedCtx,glyphs,localLinks,s.waves,phases,s.type1Transform.rotation,s.type1Transform.x,s.type1Transform.y,paint)
@@ -894,7 +897,8 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
           moduleSignals[2] = routed(6) && s.modes.vertex ? useVisual.read("vertex",get("vertex")) : 0;
           feedbackSignal = routed(3) && s.modes.feedback ? useVisual.read("feedback",get("feedback")) : 0;
         };
-        if (gpu) {
+        // The GPU sampler has a single opacity uniform. Use per-site alpha for distributed opacity.
+        if (gpu && !scopedOpacity) {
           try {
           const renderer = gpu;
           const gpuBlank = renderer.begin(W, H, nextRouteKey, s.modes.feedback);
@@ -1065,6 +1069,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
               // Evaluate one jitter value along each glyph strip, retaining the existing XY field.
               const j = node === "sampling" ? at("jitter", yOnly ? (g ? g.x + g.width / 2 : input.width / 2) : x, xOnly ? (g ? g.y + g.height / 2 : input.height / 2) : y, g) * pixelScale / detail : 0;
               const px = node === "sampling" ? Math.floor(x + (xOnly ? 0 : yOnly ? Math.cos(y * 37.71) * j : Math.sin(x * 73.17 + y) * j)) + .5 : x, py = node === "sampling" ? Math.floor(y + (yOnly ? 0 : xOnly ? Math.sin(x * 73.17) * j : Math.cos(y * 37.71 + x) * j)) + .5 : y;
+              if (node === "sampling" && scopedOpacity) oc.globalAlpha = clamp(s.manual.opacity + (g?.local?.opacity || 0)*.5, 0, 1);
               if (pixels && !useGPU) oc.fillStyle = oc.strokeStyle = `rgba(${pixels[offset]},${pixels[offset + 1]},${pixels[offset + 2]},${alpha})`;
               if (node === "sampling") sites.push({ x: px, y: py });
               const r = node === "vertex" ? at("vertexSize", x, y, g) / 100 / detail * (g?.em || typographyEm) : 2.6 * pixelScale;

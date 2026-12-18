@@ -14,6 +14,8 @@ export type Dynamics = {
 type Link = Dynamics & { target:string; wave:number; amount:number };
 export const canScope = (p:Link) => p.wave < 3 && ["positionX","positionY","repeatAngle","repeatScale","opacity","fontSize","weight","tracking","secondSize","secondWeight","secondTracking","secondX","secondY","secondRotation","step","jitter","samplingThicknessX","samplingThicknessY","stripSpacing","vertexSize","vertexSpacing","vertexScatter","vertexRotation","repeatSpacingX","repeatSpacingY","inkHue","inkMix"].includes(p.target);
 export const isLocal = (p:Link) => canScope(p) && (p.scope === "Line" || p.scope === "Word" || p.scope === "Letter");
+// Neutral distribution must retain Global's spatial sampling and render order.
+export const distributed = (p:Link) => isLocal(p) && ((p.spread??45)!==0 || !!p.amplitude || (!!p.falloff && p.falloff!=="None"));
 export function parseDynamics(p:Record<string,unknown>):Dynamics {
   if (p.scope === undefined) return {};
   const scope = scopes.find(s=>s===p.scope);
@@ -50,7 +52,7 @@ export function delay(index:number, count:number, pattern:Dynamics["distribution
 type Box = {x:number;y:number;width:number;height:number};
 type Letter = Box & {char:string;font:string;word:number;canvas:HTMLCanvasElement;em:number;advanceX:number;baseline:number;capHeight:number};
 type Values=Record<string,number>;
-type Motion = {dx:number;dy:number;rotation:number;scale:number;alpha:number;values:Values};
+type Motion = {dx:number;dy:number;rotation:number;scale:number;values:Values};
 export function groupSignal(p:Link,index:number,count:number,waves:Wave[],phases:number[]) {
   const size=p.grouping??1, n=Math.ceil(count/size), i=Math.floor(index/size);
   const pos=n>1?i/(n-1):.5, edge=Math.abs(pos*2-1);
@@ -59,23 +61,29 @@ export function groupSignal(p:Link,index:number,count:number,waves:Wave[],phases
     (n===1?1:p.falloff==="Centre"?1-edge*edge*.85:p.falloff==="Edges" ? .15+edge*edge*.85 : 1);
   const shifted=phases.slice();
   shifted[p.wave]-=delay(i,n,p.distribution,p.seed)*(p.spread??45)/360;
-  return Math.max(-1,Math.min(1,sampleWave(waves,shifted,p.wave,.5,.5)))*p.amount/100*gain;
+  return sampleWave(waves,shifted,p.wave,.5,.5)*p.amount/100*gain;
 }
-function motion(links:Link[],index:number,count:number,waves:Wave[],phases:number[],em:number):Motion {
+function motion(links:Link[],index:number,count:number,waves:Wave[],phases:number[],width:number,height:number,base:Values):Motion {
   const values:Values={};
-  let alpha=1;
+
   for(const p of links){
     const value=groupSignal(p,index,count,waves,phases);
     values[p.target]=(values[p.target]||0)+value;
-    if(p.target==="opacity") alpha-=Math.abs(p.amount)/200-value*.5;
   }
   const v=(key:string)=>values[key]||0;
+  const delta=(key:string,min:number,max:number)=>{
+    const start=base[key]??0;
+    return Math.max(min,Math.min(max,start+v(key)*(max-min)/2))-start;
+  };
   const offset=index-(count-1)/2;
-  return {values,dx:(v("positionX")+v("secondX"))*em*.5+v("repeatSpacingX")*em*.18*offset,
-    dy:(v("positionY")+v("secondY"))*em*.5+v("repeatSpacingY")*em*.18*offset,
-    rotation:(v("repeatAngle")+v("secondRotation"))*Math.PI/2,
-    scale:Math.max(.1,Math.min(3,1+(v("repeatScale")+v("fontSize")+v("secondSize"))*.8)),
-    alpha:Math.max(0,Math.min(1,alpha))};
+  const size=values.secondSize!==undefined?"secondSize":"fontSize";
+  const ratio=(key:string,min:number,max:number)=>v(key)?1+delta(key,min,max)/base[key]:1;
+  return {values,
+    dx:(delta("positionX",-100,100)+delta("secondX",-100,100)+offset*delta("repeatSpacingX",0,100))*width/100,
+    dy:(delta("positionY",-100,100)+delta("secondY",-100,100)+offset*delta("repeatSpacingY",0,100))*height/100,
+    rotation:(delta("repeatAngle",-180,180)+delta("secondRotation",-180,180))*Math.PI/180,
+    scale:ratio("repeatScale",5,200)*ratio(size,5,75),
+  };
 }
 function apply(ctx:CanvasRenderingContext2D,box:Box,m:Motion) {
   const x=box.x+box.width/2,y=box.y+box.height/2;
@@ -83,9 +91,9 @@ function apply(ctx:CanvasRenderingContext2D,box:Box,m:Motion) {
   ctx.rotate(m.rotation);
   ctx.scale(m.scale,m.scale);
   ctx.translate(-x,-y);
-  ctx.globalAlpha *= m.alpha;
+
 }
-type Paint = {second:boolean;weight:number;ink:string;ink2:string;hue:number;mix:number;mixOn:boolean;colour:boolean;
+type Paint = {base:Values;second:boolean;weight:number;ink:string;ink2:string;hue:number;mix:number;mixOn:boolean;colour:boolean;
   cache:{get(key:string):HTMLCanvasElement|undefined;put(key:string,c:HTMLCanvasElement):void};scratch:HTMLCanvasElement};
 function tint(p:Paint,v:Values){
   const t=p.mixOn?Math.min(1,Math.max(0,.5+.5*(p.mix+(v.inkMix||0)))):0;
@@ -99,7 +107,7 @@ function paintGlyph(g:Letter,v:Values,p?:Paint){
   let raster=g.canvas, x=g.x,y=g.y;
   const delta=v.weight||v.secondWeight;
   if(delta){
-    const weight=Math.max(100,Math.min(900,Math.round((p.weight+delta*400)/20)*20));
+    const weight=Math.max(100,Math.min(900,Math.round((p.weight+delta*400)/10)*10));
     const font=weight+" "+g.em+"px "+g.font;
     const key=JSON.stringify(["dynamic",font,g.char,p.ink]);
     const probe=p.scratch.getContext("2d")!;
@@ -143,6 +151,8 @@ function bounds(letters:Letter[],indices:number[]){
 }
 export function drawDynamics<G extends Letter>(ctx:CanvasRenderingContext2D, letters:G[], links:Link[],
   waves:Wave[], phases:number[], rotation:number, x=0, y=0, paint?:Paint) {
+  const {width,height}=ctx.canvas;
+  const base=paint?.base??{repeatScale:100,fontSize:35,secondSize:35};
   const relevant=links.filter(p=>paint?.second ? !["weight","fontSize","tracking"].includes(p.target) : !p.target.startsWith("second"));
   let line=-1;
   const lines=letters.map((g,i)=>{if(!i||letters[i-1].baseline!==g.baseline)line++;return line});
@@ -150,7 +160,7 @@ export function drawDynamics<G extends Letter>(ctx:CanvasRenderingContext2D, let
     const active=relevant.filter(p=>p.scope===scope);
     if(!active.length)return [];
     const boxes=bounds(letters,indices);
-    return [{indices,boxes,moves:boxes.map((_,i)=>motion(active,i,boxes.length,waves,phases,letters[0].em))}];
+    return [{indices,boxes,moves:boxes.map((_,i)=>motion(active,i,boxes.length,waves,phases,width,height,base))}];
   });
   const values=letters.map((_,i)=>{
     const v:Values={};
@@ -165,12 +175,15 @@ export function drawDynamics<G extends Letter>(ctx:CanvasRenderingContext2D, let
     const start=i;let width=0;
     while(i<letters.length && lines[i]===lines[start]){
       offsets[i]=width;
-      if(lines[i+1]===lines[i])width+=(values[i].tracking||values[i].secondTracking||0)*letters[i].em*.18;
+      if(lines[i+1]===lines[i]){
+        const key=paint?.second?"secondTracking":"tracking";
+        const start=base[key]??0;
+        width+=(Math.max(-10,Math.min(30,start+(values[i][key]||0)*20))-start)*letters[i].em/100;
+      }
       i++;
     }
     for(let k=start;k<i;k++)offsets[k]-=width/2;
   }
-  const {width,height}=ctx.canvas;
   ctx.save();
   ctx.translate(width/2+x*width/100,height/2+y*height/100);
   ctx.rotate(rotation*Math.PI/180);
