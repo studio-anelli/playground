@@ -91,3 +91,8 @@
 .kp-b2 .kp-matrix-row button[data-local]::after{position:absolute;top:1px;right:2px;font:700 7px Arial;content:"L"}
 .kp-b2 .kp-matrix-row button[data-local=Word]::after{content:"W"}
 .kp-b2 .kp-rack .kp-knob-wrap:not([style*="--live-angle"])::after{display:none}
+
+.kp-b2 .kp-scope{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kp-b2 .kp-matrix-row button[data-local=Line]::after{content:"Ln"}
+.kp-b2 .kp-left-bay .kp-dynamics output{min-width:40px}
+.kp-b2 .kp-dynamics input[type=range]{accent-color:#eeeae1}

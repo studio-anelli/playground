@@ -49,13 +49,13 @@ const extraSpecs = [
 const switchTargets = ["vertexSource", "motionMode", "motionBlend", "feedbackBlendMode", "samplingAxes", "textAlignMode", "kerningMode", "feedbackTimingMode"] as const;
 type NumericExtra = typeof extraSpecs[number][0];
 type SwitchTarget = typeof switchTargets[number];
-type Target = typeof specs[number][0] | NumericExtra | SwitchTarget;
+type Target = typeof specs[number][0] | NumericExtra | SwitchTarget | "vertexRotation" | "inkHue" | "inkMix";
 const targetSpecs = Object.fromEntries(specs.map(spec => [spec[0], spec])) as Record<Target, typeof specs[number]>;
-const modulationTargets: Target[] = [...specs.map(spec => spec[0]), ...extraSpecs.map(spec => spec[0]), ...switchTargets];
+const modulationTargets: Target[] = [...specs.map(spec => spec[0]), ...extraSpecs.map(spec => spec[0]), ...switchTargets, "vertexRotation", "inkHue", "inkMix"];
 const signalControls = (["sampling", "grid", "vertex"] as const).map(group => specs.filter(spec => spec[5] === group));
 type Patch = Dynamics & { id: string; wave: number; target: Target; amount: number };
 type XY = { x: number; y: number };
-type Glyph = { word: number; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; em: number; char: string; font: string; baseline: number; advanceX: number; capHeight: number };
+type Glyph = { local?: Record<string,number>; word: number; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; em: number; char: string; font: string; baseline: number; advanceX: number; capHeight: number };
 const videoDefaults: VideoPatch[] = [{ source: "typography", target: "sampling" }, { source: "sampling", target: "grid" }, { source: "grid", target: "vertex" }, { source: "vertex", target: "feedback" }, { source: "feedback", target: "canvas" }];
 const manualSpecs = [
   ["threshold", "Threshold", .01, 1, .01, "sampling"], ["opacity", "Opacity", 0, 1, .01, "sampling"],
@@ -317,6 +317,7 @@ const destinationLabels: Record<Target, [string,string]> = {
   opacity: ["Sampling", "Opacity"],
   vertexSource: ["Vertex", "Shape"],
   vertexSpacing: ["Vertex", "Spacing"],
+  vertexRotation: ["Vertex","Rotation"],
   vertexSize: ["Vertex", "Size"],
   vertexMix: ["Vertex", "Mix"],
   vertexScatter: ["Vertex", "Scatter"],
@@ -336,6 +337,8 @@ const destinationLabels: Record<Target, [string,string]> = {
   feedbackBlendMode: ["Feedback", "Blend"],
   feedbackAmount: ["Feedback", "Input / amount"],
   feedbackRefresh: ["Feedback", "Refresh"],
+  inkHue: ["Colour","Ink hue"],
+  inkMix: ["Colour","Bi-colour mix"],
 };
 const orderedTargets = Object.keys(destinationLabels) as Target[];
 function targetTab(key:Target):RackTab {
@@ -566,6 +569,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     let glyphs2: Glyph[] = [], em2 = 1, key2 = "", rebuilt2 = -100;
     // Exact raster reuse, bounded to 32 MiB. Position and tracking never affect the raster.
     const glyphCache = new RasterCache();
+    const scratch = document.createElement("canvas");
     const nodes: VideoSource[] = ["typography", "typography2", "sampling", "grid", "vertex", "feedback"];
     const outputs = Object.fromEntries(nodes.map(node => [node, document.createElement("canvas")])) as Record<VideoSource, HTMLCanvasElement>;
     const previousOutputs = Object.fromEntries(nodes.map(node => [node, document.createElement("canvas")])) as Record<VideoSource, HTMLCanvasElement>;
@@ -583,7 +587,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
       const mc = mask.getContext("2d")!; mc.imageSmoothingEnabled = true; mc.imageSmoothingQuality = "high"; mc.drawImage(image, 0, 0, mask.width, mask.height); mc.globalCompositeOperation = "source-in"; mc.fillStyle = colour; mc.fillRect(0, 0, mask.width, mask.height);
       if (svgTints.size >= 16) svgTints.delete(svgTints.keys().next().value!); svgTints.set(key, mask); return mask;
     };
-    let gpu = createKineticGPU();
+    let gpu = createKineticGPU(true);
     const frame = (now: number, manualFrame = false) => {
       if (renderSnapshot.current && !manualFrame) { raf = requestAnimationFrame(frame); return; }
       // Keep React/pointer updates independent of the expensive image pipeline.
@@ -624,7 +628,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         const at = (target: typeof specs[number][0], x: number, y: number, glyph?: Glyph) => {
           const spec = targetSpecs[target];
           const sum = patchIndex[target].reduce((v, p) => v + field(p.wave, glyph ? (x - glyph.x) / glyph.em : x / W, glyph ? (y - glyph.y) / glyph.em : y / H) * p.amount / 100, 0);
-          return clamp(s.values[target] + sum * (spec[3] - spec[2]) / 2, spec[2], spec[3]);
+          return clamp(s.values[target] + (sum + (glyph?.local?.[target] || 0)) * (spec[3] - spec[2]) / 2, spec[2], spec[3]);
         };
         for (const [key, , min, max] of specs) {
           const sum = patchIndex[key].reduce((v, p) => v + signals[p.wave] * p.amount / 100, 0);
@@ -837,11 +841,23 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         const nextRouteKey = JSON.stringify(s.videoPatches);
         if (routeKey !== nextRouteKey) { historyCtx.clearRect(0, 0, history.width, history.height); nodes.forEach(node => previousOutputs[node].getContext("2d")!.clearRect(0, 0, W, H)); feedbackTick = -Infinity; routeKey = nextRouteKey; }
         typedCtx.clearRect(0,0,W,H);
-        const primaryGlyphs = s.type1On && localLinks.length
-          ? drawDynamics(typedCtx,glyphs,localLinks,s.waves,phases,s.type1Transform.rotation,s.type1Transform.x,s.type1Transform.y)
+        const localSize = (g:Glyph|undefined,key:string,base:number) => clamp(base+(g?.local?.[key]||0)*5,0,10);
+        const turn = modulationSum("vertexRotation");
+        const stampAngle = (g:Glyph|undefined,x:number,y:number,w:number,h:number) => {
+          const base = s.vertex==="glyph"||s.vertex==="custom" ? s.vertexScatter : 0;
+          const scatter = clamp(base+(g?.local?.vertexScatter||0)*90,0,180);
+          return (turn+(g?.local?.vertexRotation||0))*Math.PI + (scatter ? stampOrientation(x,y,w,h,scatter) : 0);
+        };
+        const hue=modulationSum("inkHue"), mix=modulationSum("inkMix");
+        const colourSignal=(key:Target)=>s.patches.some(p=>p.target===key && p.amount!==0 && (p.wave>=3 || s.waves[p.wave].on));
+        const mixOn=colourSignal("inkMix"), colour=mixOn||colourSignal("inkHue");
+        const paint={second:false,weight,ink:s.ink,ink2:s.ink2,hue,mix,mixOn:mixOn||s.bicolour,colour,cache:glyphCache,scratch};
+        const dynamic = colour || localLinks.length>0;
+        const primaryGlyphs = s.type1On && dynamic
+          ? drawDynamics(typedCtx,glyphs,localLinks,s.waves,phases,s.type1Transform.rotation,s.type1Transform.x,s.type1Transform.y,paint)
           : glyphs;
-        if (s.type1On && !localLinks.length) typedCtx.drawImage(source,0,0);
-        if (s.type1On && s.bicolour) {
+        if (s.type1On && !dynamic) typedCtx.drawImage(source,0,0);
+        if (s.type1On && s.bicolour && !colour) {
           const rgb = (hex: string) => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
           const cold = rgb(s.ink), hot = rgb(s.ink2), total = globalLinks.reduce((v, p) => v + Math.abs(p.amount / 100), 0);
           for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
@@ -854,10 +870,10 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         }
         const typed2 = outputs.typography2, typedCtx2 = typed2.getContext("2d", { willReadFrequently: true })!;
         typedCtx2.clearRect(0, 0, W, H);
-        const secondaryGlyphs = s.secondType.on && localLinks.length
-          ? drawDynamics(typedCtx2,glyphs2,localLinks,s.waves,phases,s.secondType.rotation)
+        const secondaryGlyphs = s.secondType.on && dynamic
+          ? drawDynamics(typedCtx2,glyphs2,localLinks,s.waves,phases,s.secondType.rotation,0,0,{...paint,second:true,ink:s.secondType.ink,weight:weight2,mixOn})
           : glyphs2;
-        if (s.secondType.on && !localLinks.length) typedCtx2.drawImage(source2,0,0);
+        if (s.secondType.on && !dynamic) typedCtx2.drawImage(source2,0,0);
         const primaryEm = typographyEm;
         const rootsOf = (node: VideoSource, seen = new Set<VideoSource>()): ("typography" | "typography2")[] => {
           if (node === "typography" || node === "typography2") return [node];
@@ -927,17 +943,20 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
             const inheritedRoutes = node === "vertex" ? routes.filter(p => sampleSites.has(p.source)) : [];
             const missingRoutes = routes.filter(p => !inheritedRoutes.includes(p));
             const regionGlyphs = inheritedRoutes.length ? glyphsOf(missingRoutes.map(p => p.source)) : glyphs;
-            const regions = missingRoutes.length && missingRoutes.every(p => glyphAligned(p.source)) ? regionGlyphs.map(g => glyphSamplingRegion(g, Math.max(1, Math.round(at("step", g.x + g.em / 2, g.y + g.em / 2, g) / 100 * g.em / detail)), s.glyphOrigins)) : [{ x: 0, y: 0, width: input.width, height: input.height, em, step, originX: undefined, originY: undefined }];
+            const regions = missingRoutes.length && missingRoutes.every(p => glyphAligned(p.source)) ? regionGlyphs.map(g => ({owner:g,...glyphSamplingRegion(g, Math.max(1, Math.round(at("step", g.x + g.em / 2, g.y + g.em / 2, g) / 100 * g.em / detail)), s.glyphOrigins)})) : [{owner:undefined, x: 0, y: 0, width: input.width, height: input.height, em, step, originX: undefined, originY: undefined }];
             const xOnly = node === "sampling" && s.samplingMode === "x", yOnly = node === "sampling" && s.samplingMode === "y";
             const inherited = inheritedRoutes.length ? inheritedRoutes.flatMap(p => sampleSites.get(p.source)!) : undefined;
             const sites: { x: number; y: number }[] = [];
             function* candidates() {
-              if (inherited) { yield* spacedSites(inherited, site => s.vertexSpacing / 100 / detail * (glyphs.find(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height)?.em || typographyEm), site => {
+              if (inherited) { yield* spacedSites(inherited, site => {
+                const g = glyphs.find(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height);
+                return localSize(g,"vertexSpacing",s.vertexSpacing) / 100 / detail * (g?.em || typographyEm);
+              }, site => {
                 const index = glyphs.findIndex(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height); return String(index);
               }); if (!missingRoutes.length) return; }
               for (const region of regions) {
-                const sx = yOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (xOnly ? s.stripSpacing : node === "vertex" ? s.vertexSpacing : 0) / 100 * region.em / detail;
-                const sy = xOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (yOnly ? s.stripSpacing : node === "vertex" ? s.vertexSpacing : 0) / 100 * region.em / detail;
+                const sx = yOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (xOnly ? localSize(region.owner,'stripSpacing',s.stripSpacing) : node === "vertex" ? localSize(region.owner,'vertexSpacing',s.vertexSpacing) : 0) / 100 * region.em / detail;
+                const sy = xOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (yOnly ? localSize(region.owner,'stripSpacing',s.stripSpacing) : node === "vertex" ? localSize(region.owner,'vertexSpacing',s.vertexSpacing) : 0) / 100 * region.em / detail;
                 for (let y = xOnly ? region.y : firstGridCoordinate(region.y, region.originY, sy); y < region.y + region.height; y += sy)
                   for (let x = yOnly ? region.x : firstGridCoordinate(region.x, region.originX, sx); x < region.x + region.width; x += sx) yield { x, y };
               }
@@ -951,10 +970,10 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
               if (node === "sampling") sites.push({ x: px, y: py });
               const r = node === "vertex" ? at("vertexSize", x, y, g) / 100 / detail * (g?.em || typographyEm) : 2.6 * pixelScale;
               if (node === "vertex" && r <= 0) continue;
-              points.push({ x, y, px, py, angle: glyphGPU ? stampOrientation(x, y, input.width, input.height, s.vertexScatter) : 0, size: Math.max(1, r), scaleX: node === "sampling" && !yOnly ? (g?.em || typographyEm) / typographyEm : 1, scaleY: node === "sampling" && !xOnly ? (g?.em || typographyEm) / typographyEm : 1 });
+              points.push({ x, y, px, py, angle: node === 'vertex' ? stampAngle(g,x,y,input.width,input.height) : 0, size: Math.max(1, r), scaleX: node === "sampling" && !yOnly ? localSize(g,'samplingThicknessX',s.samplingThicknessX) * (g?.em || typographyEm) / typographyEm : 1, scaleY: node === "sampling" && !xOnly ? localSize(g,'samplingThicknessY',s.samplingThicknessY) * (g?.em || typographyEm) / typographyEm : 1 });
             }
             if (node === "sampling") sampleSites.set(node, sites);
-            out = renderer.render(input, points, glyphGPU ? 4 : xOnly || yOnly ? 3 : node === "vertex" && s.vertex === "square" ? 1 : node === "vertex" && s.vertex === "line" ? 2 : 0, inherited ? .00001 : s.manual.threshold, node === "sampling" ? s.manual.opacity : 1, s.manual.lineLength * pixelScale / detail, node, node === "vertex" ? mod.vertexMix : 1, glyphGPU ? { pattern: s.vertex === "custom" ? "*" : s.glyphPattern, font: glyphFont, weight: glyphWeight, image: s.vertex === "custom" && s.vertexSVG ? decodedSVGs.current.get(s.vertexSVG.svg) : undefined } : undefined, pixelScale, node === "sampling" ? [yOnly ? 1 : s.samplingThicknessX / 100 / detail * typographyEm / (xOnly ? pixelScale : 2.6 * pixelScale), xOnly ? 1 : s.samplingThicknessY / 100 / detail * typographyEm / (yOnly ? pixelScale : 2.6 * pixelScale)] : [1, 1]);
+            out = renderer.render(input, points, glyphGPU ? 4 : xOnly || yOnly ? 3 : node === "vertex" && s.vertex === "square" ? 1 : node === "vertex" && s.vertex === "line" ? 2 : 0, inherited ? .00001 : s.manual.threshold, node === "sampling" ? s.manual.opacity : 1, s.manual.lineLength * pixelScale / detail, node, node === "vertex" ? mod.vertexMix : 1, glyphGPU ? { pattern: s.vertex === "custom" ? "*" : s.glyphPattern, font: glyphFont, weight: glyphWeight, image: s.vertex === "custom" && s.vertexSVG ? decodedSVGs.current.get(s.vertexSVG.svg) : undefined } : undefined, pixelScale, node === "sampling" ? [yOnly ? 1 : 1 / 100 / detail * typographyEm / (xOnly ? pixelScale : 2.6 * pixelScale), xOnly ? 1 : 1 / 100 / detail * typographyEm / (yOnly ? pixelScale : 2.6 * pixelScale)] : [1, 1]);
           }
           visiting.delete(node); resolved.set(node, out); return out;
         };
@@ -1019,18 +1038,21 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
             const inheritedRoutes = node === "vertex" ? routes.filter(p => sampleSites.has(p.source)) : [];
             const missingRoutes = routes.filter(p => !inheritedRoutes.includes(p));
             const regionGlyphs = inheritedRoutes.length ? glyphsOf(missingRoutes.map(p => p.source)) : glyphs;
-            const regions = missingRoutes.length && missingRoutes.every(p => glyphAligned(p.source)) ? regionGlyphs.map(g => glyphSamplingRegion(g, Math.max(1, Math.round(at("step", g.x + g.em / 2, g.y + g.em / 2, g) / 100 * g.em / detail)), s.glyphOrigins)) : [{ x: 0, y: 0, width: input.width, height: input.height, em, step, originX: undefined, originY: undefined }];
+            const regions = missingRoutes.length && missingRoutes.every(p => glyphAligned(p.source)) ? regionGlyphs.map(g => ({owner:g,...glyphSamplingRegion(g, Math.max(1, Math.round(at("step", g.x + g.em / 2, g.y + g.em / 2, g) / 100 * g.em / detail)), s.glyphOrigins)})) : [{owner:undefined, x: 0, y: 0, width: input.width, height: input.height, em, step, originX: undefined, originY: undefined }];
             const characters = Array.from(s.glyphPattern || "*"); let glyphIndex = 0;
             const xOnly = node === "sampling" && s.samplingMode === "x", yOnly = node === "sampling" && s.samplingMode === "y";
             const inherited = inheritedRoutes.length ? inheritedRoutes.flatMap(p => sampleSites.get(p.source)!) : undefined;
             const sites: { x: number; y: number }[] = [];
             function* candidates() {
-              if (inherited) { yield* spacedSites(inherited, site => s.vertexSpacing / 100 / detail * (glyphs.find(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height)?.em || typographyEm), site => {
+              if (inherited) { yield* spacedSites(inherited, site => {
+                const g = glyphs.find(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height);
+                return localSize(g,"vertexSpacing",s.vertexSpacing) / 100 / detail * (g?.em || typographyEm);
+              }, site => {
                 const index = glyphs.findIndex(g => site.x >= g.x && site.x < g.x + g.width && site.y >= g.y && site.y < g.y + g.height); return String(index);
               }); if (!missingRoutes.length) return; }
               for (const region of regions) {
-                const sx = yOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (xOnly ? s.stripSpacing : node === "vertex" ? s.vertexSpacing : 0) / 100 * region.em / detail;
-                const sy = xOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (yOnly ? s.stripSpacing : node === "vertex" ? s.vertexSpacing : 0) / 100 * region.em / detail;
+                const sx = yOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (xOnly ? localSize(region.owner,'stripSpacing',s.stripSpacing) : node === "vertex" ? localSize(region.owner,'vertexSpacing',s.vertexSpacing) : 0) / 100 * region.em / detail;
+                const sy = xOnly ? Math.max(1, Math.round(pixelScale)) : region.step + (yOnly ? localSize(region.owner,'stripSpacing',s.stripSpacing) : node === "vertex" ? localSize(region.owner,'vertexSpacing',s.vertexSpacing) : 0) / 100 * region.em / detail;
                 for (let y = xOnly ? region.y : firstGridCoordinate(region.y, region.originY, sy); y < region.y + region.height; y += sy)
                   for (let x = yOnly ? region.x : firstGridCoordinate(region.x, region.originX, sx); x < region.x + region.width; x += sx) yield { x, y };
               }
@@ -1048,12 +1070,20 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
               const r = node === "vertex" ? at("vertexSize", x, y, g) / 100 / detail * (g?.em || typographyEm) : 2.6 * pixelScale;
               if (node === "vertex" && r <= 0) continue;
               oc.beginPath();
-              if (xOnly || yOnly) { const width = yOnly ? pixelScale : s.samplingThicknessX / 100 / detail * (g?.em || typographyEm), height = xOnly ? pixelScale : s.samplingThicknessY / 100 / detail * (g?.em || typographyEm); oc.fillRect(px - width / 2, py - height / 2, width, height); }
-              else if (node === "vertex" && s.vertex === "custom" && s.vertexSVG) { const stamp = tintedSVG(s.vertexSVG.svg, String(oc.fillStyle), r); if (stamp) { const scale = r / Math.max(stamp.width, stamp.height), w = stamp.width * scale, h = stamp.height * scale; oc.imageSmoothingEnabled = true; oc.imageSmoothingQuality = "high"; oc.save(); oc.translate(px, py); oc.rotate(stampOrientation(x, y, input.width, input.height, s.vertexScatter)); oc.drawImage(stamp, -w / 2, -h / 2, w, h); oc.restore(); } }
-              else if (node === "vertex" && s.vertex === "glyph") { oc.font = `${glyphWeight} ${Math.max(1, r)}px ${glyphFont}`; oc.textAlign = "center"; oc.textBaseline = "middle"; oc.save(); oc.translate(px, py); oc.rotate(stampOrientation(x, y, input.width, input.height, s.vertexScatter)); oc.fillText(characters[glyphIndex++ % characters.length], 0, 0); oc.restore(); }
-              else if (node === "vertex" && s.vertex === "square") oc.fillRect(px - r / 2, py - r / 2, r, r);
-              else if (node === "vertex" && s.vertex === "line") { oc.lineWidth = Math.max(1, r / 3); const len = s.manual.lineLength * pixelScale / detail / (2 * Math.SQRT2); oc.moveTo(px - len, py - len); oc.lineTo(px + len, py + len); oc.stroke(); }
-              else { const radius = Math.max(.5, r / 2); oc.ellipse(px, py, node === "sampling" ? s.samplingThicknessX / 200 / detail * (g?.em || typographyEm) : radius, node === "sampling" ? s.samplingThicknessY / 200 / detail * (g?.em || typographyEm) : radius, 0, 0, Math.PI * 2); oc.fill(); }
+              if (xOnly || yOnly) { const width = yOnly ? pixelScale : localSize(g,"samplingThicknessX",s.samplingThicknessX) / 100 / detail * (g?.em || typographyEm), height = xOnly ? pixelScale : localSize(g,"samplingThicknessY",s.samplingThicknessY) / 100 / detail * (g?.em || typographyEm); oc.fillRect(px - width / 2, py - height / 2, width, height); }
+              else if (node === "vertex" && s.vertex === "custom" && s.vertexSVG) { const stamp = tintedSVG(s.vertexSVG.svg, String(oc.fillStyle), r); if (stamp) { const scale = r / Math.max(stamp.width, stamp.height), w = stamp.width * scale, h = stamp.height * scale; oc.imageSmoothingEnabled = true; oc.imageSmoothingQuality = "high"; oc.save(); oc.translate(px, py); oc.rotate(stampAngle(g,x,y,input.width,input.height)); oc.drawImage(stamp, -w / 2, -h / 2, w, h); oc.restore(); } }
+              else if (node === "vertex" && s.vertex === "glyph") { oc.font = `${glyphWeight} ${Math.max(1, r)}px ${glyphFont}`; oc.textAlign = "center"; oc.textBaseline = "middle"; oc.save(); oc.translate(px, py); oc.rotate(stampAngle(g,x,y,input.width,input.height)); oc.fillText(characters[glyphIndex++ % characters.length], 0, 0); oc.restore(); }
+              else if (node === "vertex" && s.vertex === "square") {
+                oc.save(); oc.translate(px,py); oc.rotate(stampAngle(g,x,y,input.width,input.height));
+                oc.fillRect(-r/2,-r/2,r,r); oc.restore();
+              }
+              else if (node === "vertex" && s.vertex === "line") {
+                const angle = Math.PI/4 + stampAngle(g,x,y,input.width,input.height);
+                const len = s.manual.lineLength * pixelScale / detail / 2;
+                const dx = Math.cos(angle)*len, dy = Math.sin(angle)*len;
+                oc.lineWidth = Math.max(1,r/3); oc.moveTo(px-dx,py-dy); oc.lineTo(px+dx,py+dy); oc.stroke();
+              }
+              else { const radius = Math.max(.5, r / 2); oc.ellipse(px, py, node === "sampling" ? localSize(g,"samplingThicknessX",s.samplingThicknessX) / 200 / detail * (g?.em || typographyEm) : radius, node === "sampling" ? localSize(g,"samplingThicknessY",s.samplingThicknessY) / 200 / detail * (g?.em || typographyEm) : radius, 0, 0, Math.PI * 2); oc.fill(); }
             }
             if (node === "sampling") sampleSites.set(node, sites);
             oc.globalAlpha = 1;
@@ -1483,7 +1513,17 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
                       </select></label>
                       <label>Phase spread<input aria-label="Phase spread" type="range" min={0} max={360} step={1} value={active.spread ?? 45}
                         onChange={e=>setDynamics(active.id,{spread:Number(e.target.value)})}/><output>{active.spread ?? 45}°</output></label>
-                      <small>Both type layers · before sampling{!waves[active.wave].on ? " · wave off" : ""}</small>
+                      <label>Group size<input aria-label="Group size" type="range" min={1} max={32} step={1} value={active.grouping ?? 1}
+                        onChange={e=>setDynamics(active.id,{grouping:Number(e.target.value)})}/><output>{active.grouping ?? 1}</output></label>
+                      <label>Amp spread<input aria-label="Amplitude spread" title="Negative favours the start, positive favours the end" type="range" min={-100} max={100} value={active.amplitude ?? 0}
+                        onChange={e=>setDynamics(active.id,{amplitude:Number(e.target.value)})}/><output>{active.amplitude ?? 0}%</output></label>
+                      <label>Falloff<select aria-label="Falloff" value={active.falloff ?? "None"} onChange={e=>setDynamics(active.id,{falloff:e.target.value as Dynamics["falloff"]})}>
+                        <option>None</option><option>Centre</option><option>Edges</option>
+                      </select></label>
+                      {active.distribution==="Random" && <label>Seed<input aria-label="Random seed" type="range" min={0} max={999} value={active.seed ?? 0}
+                        onChange={e=>setDynamics(active.id,{seed:Number(e.target.value)})}/><output>{active.seed ?? 0}</output></label>}
+                      <small>{section==="Type 1"||section==="Type 2"?section:"Both type layers"} · {active.scope} groups{!waves[active.wave].on ? " · wave off" : ""}</small>
+                      {active.target==="vertexRotation" && vertex==="dot" && <small>Choose a line, square, glyph or SVG to see rotation.</small>}
                     </>}
                   </div>}
                 </div>}
