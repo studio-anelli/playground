@@ -414,3 +414,69 @@ label.gd-grid-link input{width:15px;height:15px;accent-color:#edeae3}
 .gd-output-panel .gd-output-size{display:flex;justify-content:space-between;margin-top:12px}
 .gd-output-download{display:inline-flex;margin-top:8px;padding:7px 10px;background:#d9ff53;color:#171917;text-decoration:none}
 .gd-output-download:hover{text-decoration:underline}
+
+/* Memory Field • instrument panels */
+.gd-machine{--gd-rack-bg:#1b1b19;--mf-rule:#474641;font-family:Arial,sans-serif;background:#1b1b19}
+.gd-machine :is(.gd-panel,.gd-patch-rack,.gd-footer,.gd-output-panel,.gd-top){background:#1b1b19;color:#eeeae1;border-color:var(--mf-rule);box-shadow:none;font-family:Arial,sans-serif;scrollbar-color:#55544f #1b1b19}
+@media(min-width:761px){
+.gd-machine .gd-patch-rack:not(.is-collapsed){width:clamp(270px,24vw,310px);left:12px;top:10px;bottom:10px}
+.gd-machine .gd-panel{top:0;bottom:0;right:0;width:clamp(270px,22vw,302px)}
+}
+.gd-machine .gd-patch-rack-head{background:#30302e;color:#eeeae1;font:600 10px Arial;letter-spacing:.05em;border:0;min-height:34px;padding:5px 10px}
+.gd-patch-rack-head strong{margin-right:auto}
+.gd-machine .gd-patch-rack-head button{border:0;background:transparent;color:inherit}
+.gd-machine .gd-patch-rack-scroll{scrollbar-color:#55544f #1b1b19}
+.mf-matrix{padding:0 10px 24px;text-transform:uppercase;font:10px/1.2 Arial}
+.mf-matrix button,.gd-machine .mf-wave button:not(.gd-knob-dial),.gd-machine .gd-tabs button{border:0;border-radius:3px;background:#30302e;color:#dedcd6;text-transform:uppercase;cursor:pointer}
+.mf-filter,.mf-edit,.gd-machine .mf-wave h2{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mf-filter{padding:9px 0;border-bottom:1px solid var(--mf-rule);letter-spacing:.06em}
+.mf-filter button{padding:7px 10px}
+.mf-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,14%);gap:2px;align-items:stretch;margin-bottom:2px}
+.mf-row span{display:flex;align-items:center;padding:4px 5px;border-bottom:1px solid #343431}
+.mf-row button{min-height:26px;font-weight:600;background:#292927}
+.mf-row button[aria-expanded=true]{box-shadow:inset 0 0 0 2px #eeeae1}
+.mf-head{position:sticky;top:0;z-index:1;background:#1b1b19;padding:8px 0;border-bottom:1px solid #383835}
+.mf-head b{text-align:center}
+.mf-matrix h3{margin:12px 0 4px;padding:7px 6px;background:#353431;font:600 10px Arial;letter-spacing:.06em}
+.mf-edit{padding:6px 0 10px}
+.mf-edit input[type=range]{min-width:0;width:0;flex:1}
+.mf-edit input[type=number]{background:#30302e;border:0;color:inherit;width:45px;padding:4px;font:11px Arial}
+.mf-edit button{width:24px;height:24px}
+.gd-machine .gd-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:10px 8px 12px;background:#1b1b19;border-color:var(--mf-rule);z-index:6}
+.gd-machine .gd-tabs button{position:relative;font:600 10px Arial;letter-spacing:.04em;padding:12px 0;min-height:34px}
+.gd-tabs i{position:absolute;width:5px;height:5px;border-radius:50%;top:5px}
+.gd-machine .gd-tabs button:hover,.mf-matrix button:hover,.mf-shapes button:hover{background:#484844}
+.gd-machine .gd-tabs button.active,.mf-filter button[aria-pressed=true],.gd-machine .gd-panel .gd-buttons button.active{background:#eeeae1;color:#171715}
+.gd-machine .gd-panel-grid{display:grid;grid-template-columns:minmax(0,1fr);padding:10px 8px;gap:14px}
+.gd-machine .gd-panel .gd-block.gd-module{background:#1b1b19;border:none;padding:6px 3px 14px;min-width:0;box-shadow:none}
+.gd-machine .gd-panel .gd-module h2{font:600 11px Arial;letter-spacing:.06em;text-transform:uppercase;color:#eeeae1;background:transparent;border-bottom:1px solid var(--mf-rule);padding:8px 0 11px;margin:0 0 15px}
+.gd-machine .gd-module-led{color:#3875ff}
+.gd-machine .gd-panel :is(select,textarea,input:not([type=checkbox],[type=range],[type=number])),.gd-machine .gd-preset-bar :is(button,input,select){background:#232321;color:#eeeae1;border-color:#67655e;font:11px Arial}
+.gd-machine .gd-panel select{max-width:100%;text-transform:uppercase;border-radius:4px}
+.gd-machine .gd-panel .gd-module .gd-controls{gap:16px 3px;margin:12px 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.gd-machine .gd-panel .gd-knob-control{--gd-knob-accent:#eeeae1;position:relative;gap:6px;padding:0 0 3px}
+.gd-machine .gd-panel .gd-knob-label{font:10px/1.15 Arial;color:#dedbd3;text-transform:uppercase;min-height:24px;letter-spacing:.02em}
+.gd-machine .gd-panel .gd-module .gd-knob-dial{width:62px;max-width:100%;height:auto;aspect-ratio:1;background:none;border:0;box-shadow:none;padding:0}
+.gd-machine .gd-knob-face,.gd-machine .gd-knob-pointer{display:none}
+.gd-machine .gd-knob-track{stroke:#64615b;stroke-width:3.4}
+.gd-machine .gd-knob-fill{stroke:var(--gd-knob-accent);stroke-width:3.4}
+.gd-machine .gd-knob-readout{position:absolute;bottom:23px;left:50%;transform:translateX(-50%);pointer-events:none}
+.gd-machine .gd-knob-readout input{width:39px;background:transparent;border:none;text-align:center;color:#eeeae1;font:10px monospace;padding:0;pointer-events:auto}
+.gd-machine .gd-knob-readout input:focus{background:#30302e;outline:1px solid #3875ff}
+.gd-machine .gd-knob-readout span{position:absolute;top:24px;white-space:nowrap;font:9px Arial;color:#aaa89f}
+.mf-shapes{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
+.mf-shapes button{display:grid;place-items:center;padding:4px}
+.gd-machine .mf-wave h2 button{padding:8px}
+.gd-machine .mf-wave .gd-wave-sync{display:flex;align-items:center;gap:4px;grid-column:1/-1;color:#eeeae1;font:11px Arial;accent-color:#3875ff}
+.gd-machine .mf-wave .gd-wave-division{display:grid;gap:6px;grid-column:span 2;color:#eeeae1}
+.gd-machine .gd-preset-bar{gap:5px;padding:6px 12px}
+.gd-machine .gd-preset-bar button{min-height:25px;text-transform:uppercase;font-size:10px}
+
+.gd-machine .gd-pills button{border:0;border-radius:3px;color:#dedcd6;background:#30302e;text-transform:uppercase;padding:9px 5px}
+.gd-machine .gd-pills button.selected{background:#eeeae1;color:#171715}
+.mf-marks{display:flex;position:absolute;gap:2px;top:-3px;pointer-events:none}
+.mf-marks i{width:5px;height:5px;border-radius:50%}
+.gd-machine .gd-knob-svg{filter:none}
+.gd-machine .gd-panel .gd-knob-label{height:25px}
+.gd-machine .gd-panel .gd-knob-control{padding-bottom:8px}
+.gd-machine .gd-knob-readout{bottom:29px}
