@@ -1,4 +1,5 @@
 "use client";
+import { canScope, isLocal, parseDynamics, drawDynamics, scopes, distributions, type Dynamics } from "./kinetic-dynamics";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Grid3X3, Settings2, SlidersHorizontal, SlidersVertical, Link as LinkIcon, BookType, Blend, Shuffle, MoveHorizontal, MoveVertical, Scaling, BetweenHorizontalStart, BetweenVerticalStart, RotateCw, Copy, Columns3, Rows3 } from "lucide-react";
@@ -52,9 +53,9 @@ type Target = typeof specs[number][0] | NumericExtra | SwitchTarget;
 const targetSpecs = Object.fromEntries(specs.map(spec => [spec[0], spec])) as Record<Target, typeof specs[number]>;
 const modulationTargets: Target[] = [...specs.map(spec => spec[0]), ...extraSpecs.map(spec => spec[0]), ...switchTargets];
 const signalControls = (["sampling", "grid", "vertex"] as const).map(group => specs.filter(spec => spec[5] === group));
-type Patch = { id: string; wave: number; target: Target; amount: number };
+type Patch = Dynamics & { id: string; wave: number; target: Target; amount: number };
 type XY = { x: number; y: number };
-type Glyph = { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; em: number; char: string; font: string; baseline: number; advanceX: number; capHeight: number };
+type Glyph = { word: number; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; em: number; char: string; font: string; baseline: number; advanceX: number; capHeight: number };
 const videoDefaults: VideoPatch[] = [{ source: "typography", target: "sampling" }, { source: "sampling", target: "grid" }, { source: "grid", target: "vertex" }, { source: "vertex", target: "feedback" }, { source: "feedback", target: "canvas" }];
 const manualSpecs = [
   ["threshold", "Threshold", .01, 1, .01, "sampling"], ["opacity", "Opacity", 0, 1, .01, "sampling"],
@@ -245,7 +246,7 @@ export function parsePreset(value: unknown): SynthState {
   const shapes = ["sine", "triangle", "square", "noise", "ramp"] as const;
   const waves = array(s.waves, 3).map(item => { const w = object(item); return { on: bool(w.on), shape: choice(w.shape, shapes), rate: num(w.rate, .1, 6), amp: num(w.amp, 0, 1), speed: num(w.speed, 0, 3), direction: num(w.direction, 0, 1), phase: num(w.phase, 0, 1), timing: w.timing === undefined ? "free" as const : choice(w.timing, ["free", "sync"] as const), division: w.division === undefined ? "1/4" as const : choice(w.division === "4/4" ? "1" : w.division, waveDivisions), noiseMode: w.noiseMode === undefined ? "random" as const : choice(w.noiseMode, ["cycle", "random"] as const), noiseRange: w.noiseRange === undefined ? 1 : num(w.noiseRange, 1, 12), noiseOutput: w.noiseOutput === undefined ? "full" as const : choice(w.noiseOutput, ["full", "positive", "negative"] as const) }; });
   if (waves.length !== 3) throw new Error("The preset must contain three waves.");
-  const patches = array(s.patches, 100).map((item, i) => { const p = object(item); const wave = num(p.wave, 0, 6); if (!Number.isInteger(wave)) throw new Error("Invalid modulation source."); return { id: `import-${i}`, wave, target: choice(p.target, modulationTargets), amount: num(p.amount, -100, 100) }; });
+  const patches = array(s.patches, 100).map((item, i) => { const p = object(item); const wave = num(p.wave, 0, 6); if (!Number.isInteger(wave)) throw new Error("Invalid modulation source."); return { id: `import-${i}`, wave, target: choice(p.target, modulationTargets), amount: num(p.amount, -100, 100), ...parseDynamics(p) }; });
   if (new Set(patches.map(p => `${p.wave}-${p.target}`)).size !== patches.length) throw new Error("Duplicate modulation assignment.");
   const videoPatches = array(s.videoPatches, 10).map(item => { const p = object(item); return { source: choice(p.source, ["typography", "typography2", "sampling", "grid", "vertex", "feedback"] as const), target: choice(p.target, ["sampling", "grid", "vertex", "feedback", "canvas"] as const) }; });
   for (const target of ["sampling", "grid", "vertex", "feedback", "canvas"]) {
@@ -497,7 +498,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key => (key === "imageLayers" || key === "customFonts" || key === "vertexSVG") ? next[key] !== prior[key] : JSON.stringify(next[key]) !== JSON.stringify(prior[key]));
     if (!changed.length) return;
     if (restoring.current) { restoring.current = false; lastEdit.current = { snapshot: next, time: 0, key: "" }; return; }
-    const topology = (state: typeof next) => JSON.stringify([state.videoPatches, state.patches.map(p => [p.id, p.wave, p.target])]);
+    const topology = (state: typeof next) => JSON.stringify([state.videoPatches, state.patches.map(p => [p.id, p.wave, p.target, p.scope, p.distribution])]);
     const key = changed.join(","), now = Date.now();
     // A continuous knob/text gesture is one undo step; cable actions always get their own step.
     const merge = key === lastEdit.current.key && now - lastEdit.current.time < 400 && topology(next) === topology(prior);
@@ -617,7 +618,9 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         const sampleVisual = useVisual && !s.paused && s.patches.some(p=>p.wave>=3) && useVisual.due(now,keyNow);
         const field = (i: number, x: number, y: number) => { if (i === 3) return s.modes.feedback ? feedbackSignal : 0; if (i >= 4) return s.modes[(["sampling", "grid", "vertex"] as const)[i - 4]] ? moduleSignals[i - 4] : 0; return sampleWave(s.waves, phases, i, x, y); };
         const signals = [...s.waves.map((_, i) => field(i, .5, .5)), s.modes.feedback ? feedbackSignal : 0, ...moduleSignals], mod = { ...s.values };
-        const patchIndex = indexModulation(modulationTargets, s.patches);
+        const localLinks = s.patches.filter(p => isLocal(p) && p.amount !== 0 && s.waves[p.wave].on);
+        const globalLinks = s.patches.filter(p => !isLocal(p));
+        const patchIndex = indexModulation(modulationTargets, globalLinks);
         const at = (target: typeof specs[number][0], x: number, y: number, glyph?: Glyph) => {
           const spec = targetSpecs[target];
           const sum = patchIndex[target].reduce((v, p) => v + field(p.wave, glyph ? (x - glyph.x) / glyph.em : x / W, glyph ? (y - glyph.y) / glyph.em : y / H) * p.amount / 100, 0);
@@ -672,6 +675,10 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
             const target = control.dataset.target as Target;
             const knob = control.querySelector<HTMLElement>(".kp-knob-wrap");
             if (!knob) return;
+            if (!patchIndex[target].length) {
+              for (const prop of ["--mod-start","--mod-end","--mod-color","--live-angle"]) knob.style.removeProperty(prop);
+              continue;
+            }
             const sum = modulationSum(target);
             const reach = patchIndex[target].reduce((v,p)=>v+Math.abs(p.amount)/200,0);
             const input = knob.querySelector("input");
@@ -729,15 +736,19 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
           typographyEm = fitted;
           sctx.textAlign = "left"; sctx.textBaseline = "alphabetic";
           glyphs = [];
+          let word = -1;
           const metrics = sctx.measureText("Mg"), ascent = metrics.actualBoundingBoxAscent, descent = metrics.actualBoundingBoxDescent, capHeight = Math.max(1, sctx.measureText("H").actualBoundingBoxAscent);
           lines.forEach((line, i) => {
+            let newWord = true;
             const layout = layoutLine(line), margin = (W - availableTextWidth) / 2;
             const origin = s.textAlign === "left" ? margin : s.textAlign === "right" ? W - margin - layout.width : (W - layout.width) / 2;
             const baseline = H / 2 + (i - (lines.length - 1) / 2) * fitted * s.lineHeight + (ascent - descent) / 2;
             for (const { char, x: offset } of layout.chars) {
               const x = origin + offset;
               const m = sctx.measureText(char);
-              if (char.trim()) {
+              if (!char.trim()) newWord = true;
+              else {
+                if (newWord) { word++; newWord = false; }
                 // Each character owns its raster: neighbouring letters cannot leak into its sampling grid.
                 const width = Math.max(1, Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 8);
                 const height = Math.max(1, Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + 8);
@@ -751,7 +762,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
                   glyphCache.put(rasterKey, c);
                 }
                 const gx = x - m.actualBoundingBoxLeft - 4, gy = baseline - m.actualBoundingBoxAscent - 4;
-                glyphs.push({ canvas: c, x: gx, y: gy, width, height, em: fitted, char, font: s.font, baseline, advanceX: x, capHeight });
+                glyphs.push({ word, canvas: c, x: gx, y: gy, width, height, em: fitted, char, font: s.font, baseline, advanceX: x, capHeight });
                 sctx.drawImage(c, gx, gy);
               }
             }
@@ -784,15 +795,19 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
           em2 = fitted;
           ctx2.textAlign = "left"; ctx2.textBaseline = "alphabetic";
           glyphs2 = [];
+          let word = -1;
           const metrics = ctx2.measureText("Mg"), ascent = metrics.actualBoundingBoxAscent, descent = metrics.actualBoundingBoxDescent, capHeight = Math.max(1, ctx2.measureText("H").actualBoundingBoxAscent);
           lines.forEach((line, i) => {
+            let newWord = true;
             const layout = layoutLine(line), margin = (W - availableTextWidth) / 2;
             const origin = s.secondType.align === "left" ? margin : s.secondType.align === "right" ? W - margin - layout.width : (W - layout.width) / 2;
             const baseline = H / 2 + s.secondType.y / 100 * H + (i - (lines.length - 1) / 2) * fitted * s.secondType.lineHeight + (ascent - descent) / 2;
             for (const { char, x: offset } of layout.chars) {
               const x = origin + offset + s.secondType.x / 100 * W;
               const m = ctx2.measureText(char);
-              if (char.trim()) {
+              if (!char.trim()) newWord = true;
+              else {
+                if (newWord) { word++; newWord = false; }
                 // Each character owns its raster: neighbouring letters cannot leak into its sampling grid.
                 const width = Math.max(1, Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 8);
                 const height = Math.max(1, Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + 8);
@@ -806,7 +821,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
                   glyphCache.put(rasterKey, c);
                 }
                 const gx = x - m.actualBoundingBoxLeft - 4, gy = baseline - m.actualBoundingBoxAscent - 4;
-                glyphs2.push({ canvas: c, x: gx, y: gy, width, height, em: fitted, char, font: s.secondType.font, baseline, advanceX: x, capHeight });
+                glyphs2.push({ word, canvas: c, x: gx, y: gy, width, height, em: fitted, char, font: s.secondType.font, baseline, advanceX: x, capHeight });
                 ctx2.drawImage(c, gx, gy);
               }
             }
@@ -821,12 +836,16 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         }
         const nextRouteKey = JSON.stringify(s.videoPatches);
         if (routeKey !== nextRouteKey) { historyCtx.clearRect(0, 0, history.width, history.height); nodes.forEach(node => previousOutputs[node].getContext("2d")!.clearRect(0, 0, W, H)); feedbackTick = -Infinity; routeKey = nextRouteKey; }
-        typedCtx.clearRect(0, 0, W, H); if (s.type1On) typedCtx.drawImage(source, 0, 0);
+        typedCtx.clearRect(0,0,W,H);
+        const primaryGlyphs = s.type1On && localLinks.length
+          ? drawDynamics(typedCtx,glyphs,localLinks,s.waves,phases,s.type1Transform.rotation,s.type1Transform.x,s.type1Transform.y)
+          : glyphs;
+        if (s.type1On && !localLinks.length) typedCtx.drawImage(source,0,0);
         if (s.type1On && s.bicolour) {
           const rgb = (hex: string) => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-          const cold = rgb(s.ink), hot = rgb(s.ink2), total = s.patches.reduce((v, p) => v + Math.abs(p.amount / 100), 0);
+          const cold = rgb(s.ink), hot = rgb(s.ink2), total = globalLinks.reduce((v, p) => v + Math.abs(p.amount / 100), 0);
           for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-            const signal = total ? s.patches.reduce((v, p) => v + field(p.wave, x / 63, y / 63) * p.amount / 100, 0) / Math.max(1, total) : 0;
+            const signal = total ? globalLinks.reduce((v, p) => v + field(p.wave, x / 63, y / 63) * p.amount / 100, 0) / Math.max(1, total) : 0;
             const t = clamp((signal + 1) / 2, 0, 1), offset = (y * 64 + x) * 4;
             for (let c = 0; c < 3; c++) heatPixels.data[offset + c] = Math.round(cold[c] * (1 - t) + hot[c] * t);
             heatPixels.data[offset + 3] = 255;
@@ -835,8 +854,11 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         }
         const typed2 = outputs.typography2, typedCtx2 = typed2.getContext("2d", { willReadFrequently: true })!;
         typedCtx2.clearRect(0, 0, W, H);
-        if (s.secondType.on) typedCtx2.drawImage(source2, 0, 0);
-        const primaryGlyphs = glyphs, primaryEm = typographyEm;
+        const secondaryGlyphs = s.secondType.on && localLinks.length
+          ? drawDynamics(typedCtx2,glyphs2,localLinks,s.waves,phases,s.secondType.rotation)
+          : glyphs2;
+        if (s.secondType.on && !localLinks.length) typedCtx2.drawImage(source2,0,0);
+        const primaryEm = typographyEm;
         const rootsOf = (node: VideoSource, seen = new Set<VideoSource>()): ("typography" | "typography2")[] => {
           if (node === "typography" || node === "typography2") return [node];
           if (seen.has(node)) return [];
@@ -845,7 +867,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
         };
         const glyphsOf = (sources: VideoSource[]) => {
           const roots = new Set(sources.flatMap(source => rootsOf(source)));
-          return [...(s.type1On && roots.has("typography") ? primaryGlyphs : []), ...(s.secondType.on && roots.has("typography2") ? glyphs2 : [])];
+          return [...(s.type1On && roots.has("typography") ? primaryGlyphs : []), ...(s.secondType.on && roots.has("typography2") ? secondaryGlyphs : [])];
         };
         const sampleSites = new Map<VideoSource, { x: number; y: number }[]>();
         const measureOutputs = (get:(node:VideoModule)=>HTMLCanvasElement|undefined) => {
@@ -1241,6 +1263,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
     return spec ? routeLabels[spec[5]] + " / " + spec[1].split(" ·")[0] : key.replace(/^second/, "Type 2").replace(/([A-Z])/g," $1");
   };
   const visibleTargets = (beta ? orderedTargets : modulationTargets).filter(key => !assignedOnly || patches.some(p => p.target === key && bank.includes(p.wave)));
+  const setDynamics = (id:string, update:Dynamics) => setPatches(all=>all.map(p=>p.id===id ? {...p,...update} : p));
   const patchedKnob = ([key, label, min, max, step, group]: (typeof specs)[number]) => <div className="kp-control" data-target={key} key={key}>{modMark(key)}<div className="kp-knob-control"><ControlCaption label={label} /><Knob name={`${group} ${label}`} min={min} max={max} step={step} value={values[key]} onChange={next => setValues(v => ({ ...v, [key]: next }))} /></div></div>;
   const patchInput = (key: Target, label: string, content: ReactNode) => <div aria-label={label} role="group" className="kp-control kp-extra-control" data-target={key} key={key}>
     {modMark(key)}
@@ -1436,7 +1459,7 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
                 <span>{beta ? label : name}</span>
                 {bank.map(wave => {
                   const p = patches.find(item => item.target === key && item.wave === wave);
-                  return <button key={wave} aria-label={sourceNames[wave]+" to "+name+(p ? " "+p.amount+"%" : " add")} aria-expanded={!!p && p.id === editCell} disabled={!p && patches.length >= 100}
+                  return <button data-local={p && isLocal(p) ? p.scope : undefined} title={p && canScope(p) ? p.scope ?? "Global" : undefined} key={wave} aria-label={sourceNames[wave]+" to "+name+(p ? " "+p.amount+"%" : " add")} aria-expanded={!!p && p.id === editCell} disabled={!p && patches.length >= 100}
                     style={p ? {background:colors[wave],color:wave === 0 || wave === 3 ? "white" : "#101010"} : undefined}
                     onClick={() => {
                       if (!p) connect(wave,key);
@@ -1448,6 +1471,21 @@ export default function KineticPatchSynth({beta = false}:{beta?:boolean} = {}) {
                     onChange={e => { const amount = Number(e.target.value); setPatches(all => all.map(p => p.id === active.id ? {...p,amount} : p)); }} />
                   <output>{active.amount}%</output>
                   <button aria-label={"Remove "+sourceNames[active.wave]+" to "+name} onClick={() => {setPatches(all => all.filter(p => p.id !== active.id)); setEditCell("");}}>×</button>
+                  {canScope(active) && <div className="kp-dynamics">
+                    <div className="kp-scope" role="group" aria-label="Modulation scope">
+                      {scopes.map(scope=><button key={scope} aria-pressed={(active.scope ?? "Global")===scope}
+                        onClick={()=>setDynamics(active.id,{scope})}>{scope}</button>)}
+                    </div>
+                    {isLocal(active) && <>
+                      <label>Distribution<select aria-label="Distribution" value={active.distribution ?? "Progressive"}
+                        onChange={e=>setDynamics(active.id,{distribution:e.target.value as Dynamics["distribution"]})}>
+                        {distributions.map(mode=><option key={mode}>{mode}</option>)}
+                      </select></label>
+                      <label>Phase spread<input aria-label="Phase spread" type="range" min={0} max={360} step={1} value={active.spread ?? 45}
+                        onChange={e=>setDynamics(active.id,{spread:Number(e.target.value)})}/><output>{active.spread ?? 45}°</output></label>
+                      <small>Both type layers · before sampling{!waves[active.wave].on ? " · wave off" : ""}</small>
+                    </>}
+                  </div>}
                 </div>}
               </div>;
             })}

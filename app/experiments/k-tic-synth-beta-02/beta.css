@@ -79,3 +79,15 @@
 .kp-b2 .kp-matrix .b2-group{grid-column:1/-1;margin:10px 0 2px;padding:7px 6px;background:#343431;border-top:1px solid #53534e;color:#eeeae1;text-transform:uppercase;letter-spacing:.09em;font:700 10px/1.2 Arial,sans-serif}
 .kp-b2 .kp-matrix-row>span{padding-left:6px;font-size:10px;color:#d4d2cb}
 .kp-b2 .kp-matrix-row:hover>span{color:white;background:#2c2c29}
+
+.kp-b2 .kp-left-bay .kp-dynamics{grid-column:1/-1;display:grid;gap:8px;padding:4px 0 8px}
+.kp-b2 .kp-scope{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.kp-b2 .kp-left-bay .kp-scope button{min-height:28px;text-transform:uppercase;letter-spacing:.04em}
+.kp-b2 .kp-dynamics label{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:6px}
+.kp-b2 .kp-dynamics select{grid-column:2/-1;height:28px}
+.kp-b2 .kp-dynamics output{min-width:32px}
+.kp-b2 .kp-dynamics small{font-size:10px;color:#c5c3ba}
+.kp-b2 .kp-matrix-row button[data-local]{position:relative}
+.kp-b2 .kp-matrix-row button[data-local]::after{position:absolute;top:1px;right:2px;font:700 7px Arial;content:"L"}
+.kp-b2 .kp-matrix-row button[data-local=Word]::after{content:"W"}
+.kp-b2 .kp-rack .kp-knob-wrap:not([style*="--live-angle"])::after{display:none}
